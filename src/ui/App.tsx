@@ -45,6 +45,7 @@ import {
   SettingsDialog,
   ConversationsPanel,
 } from "./components";
+import "../ui.css";
 import { useVoice } from "./useVoice";
 import { cn, formatTime, generateId } from "@/shared/utils";
 import type { OrbState, RuntimeStatus, Message, ToolActivity, AgentState, SystemMetrics, Event } from "@/shared/types";
@@ -481,7 +482,10 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
 const idleResolverRef = useRef<(() => void) | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
   const [conversationLoaded, setConversationLoaded] = useState<string | null>(null);
+  const runTextRef = useRef("");
+  const speakReqRef = useRef(0);
   
   const { recording, startRecording, stopRecording } = useVoice();
   const voiceInitiatedRef = useRef(false);
@@ -503,6 +507,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
       }
       switch (e.type) {
         case "text-delta": {
+          runTextRef.current += e.textDelta;
           setMessages((prev) => {
             const last = prev[prev.length - 1];
             if (last?.role === "assistant") {
@@ -531,6 +536,8 @@ const idleResolverRef = useRef<(() => void) | null>(null);
           break;
         }
         case "run-failed": {
+          voiceInitiatedRef.current = false;
+          runTextRef.current = "";
           setMessages((prev) => [...prev, { id: generateId(), role: "error", content: e.error, timestamp: Date.now() }]);
           setOrbState("error");
           setRuntimeStatus("error");
@@ -542,17 +549,22 @@ const idleResolverRef = useRef<(() => void) | null>(null);
           if (idleResolverRef.current) { idleResolverRef.current(); idleResolverRef.current = null; }
           if (voiceInitiatedRef.current) {
             voiceInitiatedRef.current = false;
-            const last = messages[messages.length - 1];
-            if (last?.role === "assistant") {
-              window.jarvis.voice.speak(last.content).then((r: any) => {
-                if (r?.success && r.audioBase64) {
+            const text = runTextRef.current.trim();
+            runTextRef.current = "";
+            if (text) {
+              const req = ++speakReqRef.current;
+              const spoken = text.slice(0, 4000);
+              window.jarvis.voice.speak(spoken).then((r: any) => {
+                if (req !== speakReqRef.current) return;
+                if (!r?.success) { setMessages((p) => [...p, { id: generateId(), role: "error", content: r?.error || "Speech failed", timestamp: Date.now() }]); return; }
+                if (r.audioBase64) {
                   const audio = new Audio(`data:${r.contentType || "audio/mp3"};base64,${r.audioBase64}`);
                   audioRef.current = audio;
                   setOrbState("speaking");
                   audio.onended = () => { setOrbState("idle"); audioRef.current = null; };
                   audio.play().catch(() => { setOrbState("idle"); });
                 }
-              }).catch(() => {});
+              }).catch((e: any) => { if (req === speakReqRef.current) setMessages((p) => [...p, { id: generateId(), role: "error", content: e?.message || "Speech failed", timestamp: Date.now() }]); });
             }
           }
           break;
@@ -582,7 +594,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   }, []);
 
   const send = async (text: string) => {
-    if (busy) return;
+    if (busy || transcribing) return;
     setMessages((prev) => [...prev, { id: generateId(), role: "user", content: text, timestamp: Date.now() }]);
     setOrbState("processing");
     setToolActivity([]);
@@ -596,7 +608,11 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   const stop = () => {
     window.jarvis.stop();
     setOrbState("idle");
+    speakReqRef.current++;
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    speakReqRef.current++;
+    voiceInitiatedRef.current = false;
+    runTextRef.current = "";
   };
 
   const handleInputChange = (value: string) => {
@@ -604,22 +620,27 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   };
 
   const handleMic = async () => {
-    if (recording) { stopRecording(); if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; } return; }
+    if (transcribing || recording) return;
+    if (recording) { stopRecording(); speakReqRef.current++; if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; } return; }
     const consent = localStorage.getItem("jarvis-mic-consent");
     if (!consent) {
       const ok = window.confirm("Audio will be sent to OpenAI for transcription. Continue?");
       if (!ok) return;
       localStorage.setItem("jarvis-mic-consent", "1");
     }
+    setTranscribing(true);
     try {
       const base64 = await startRecording();
       if (!base64) return;
       const res = await window.jarvis.voice.transcribe(base64, "audio.webm");
       if (!res.success || !res.text) { setMessages((p) => [...p, { id: generateId(), role: "error", content: res.error || "Transcription failed", timestamp: Date.now() }]); return; }
       voiceInitiatedRef.current = true;
+      runTextRef.current = "";
       send(res.text);
     } catch (e: any) {
       setMessages((p) => [...p, { id: generateId(), role: "error", content: e?.message || "Mic error", timestamp: Date.now() }]);
+    } finally {
+      setTranscribing(false);
     }
   };
 
@@ -645,6 +666,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
       await new Promise<void>((resolve) => { idleResolverRef.current = resolve; });
     }
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    speakReqRef.current++;
     setActiveConversationId(id || null);
     if (id && id !== conversationLoaded) {
       // Load conversation messages

@@ -130,7 +130,7 @@ app.whenReady().then(async () => {
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_webContents, permission, callback, details) => {
     const url = details?.requestingUrl || "";
-    const isAppPage = url.startsWith("file://") || url.includes("localhost");
+    const isAppPage = url.startsWith("file://") && url.includes("index.html");
     if (permission === "media" && isAppPage) callback(true);
     else callback(false);
   });

@@ -1,6 +1,6 @@
 # Phase 3 Voice
 
-Implemented: push-to-talk recording via getUserMedia/MediaRecorder (webm), 60s limit, consent prompt, transcription via OpenAI, spoken replies via generateSpeech with playback in renderer. Mic button in chat. Stop button/new recording/chat switch stop playback. CSP media-src self blob. Mic permission granted only for app page. Missing OpenAI key shows error.
+Implemented: push-to-talk recording, transcription via OpenAI, spoken replies with playback, consent, mic permission restricted to app page, transcribing state, late-audio guard via request counter, speak error reporting, unmount mic release.
 
-Unverified: real microphone and OpenAI key not tested in this environment. Manual steps: allow mic, hold/click Mic, speak, verify transcript and spoken reply; test missing key error, oversized audio, cancel.
-Known problems: none.
+Unverified: not tested with real mic/key. Manual steps: allow mic, record, verify transcript and spoken reply; test missing key, oversized audio, stop during speak load.
+Known problems: voice requires OpenAI key even if chat uses another provider.

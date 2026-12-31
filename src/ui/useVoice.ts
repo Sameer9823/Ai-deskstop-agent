@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 
 const MAX_DURATION_MS = 60000;
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -51,6 +51,13 @@ export function useVoice() {
     for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
     return btoa(binary);
   }, [recording, stopRecording]);
+
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   return { recording, startRecording, stopRecording };
 }
