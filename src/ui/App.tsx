@@ -72,8 +72,8 @@ interface Conversation {
 declare global {
   interface Window {
     jarvis: {
-      ask: (text: string, conversationId?: string) => void;
-      stop: () => void;
+      ask: (text: string, conversationId?: string) => Promise<{ success: boolean; conversationId?: string }>;
+      stop: () => Promise<{ success: boolean }>;
       onEvent: (cb: (e: Event) => void) => () => void;
       settings: {
         getApiKey: (provider: Provider) => Promise<{ success: boolean; hasKey?: boolean; error?: string }>;
@@ -201,21 +201,8 @@ function TopBar({ runtimeStatus, systemMetrics }: {
         </div>
       </div>
 
-            <div className="flex flex-1 items-center justify-center gap-6">
-        {systemMetrics && (
-          <>
-            <div className="flex items-center gap-2 text-xs text-cyan-500">
-              <Cpu className="h-3.5 w-3.5" />
-              <span>{systemMetrics.cpuPercent.toFixed(0)}% CPU</span>
-            </div>
-            <Separator orientation="vertical" className="h-5" />
-            <div className="flex items-center gap-2 text-xs text-cyan-500">
-              <HardDrive className="h-3.5 w-3.5" />
-              <span>{systemMetrics.ramUsedGB.toFixed(1)} / {systemMetrics.ramTotalGB.toFixed(0)} GB RAM</span>
-            </div>
-          </>
-        )}
-      </div>
+<div className="flex flex-1 items-center justify-center" />
+
 
       <div className="flex items-center gap-3">
         <Button
@@ -482,6 +469,10 @@ function App() {
 
   useEffect(() => {
     const cleanup = window.jarvis.onEvent((e: Event) => {
+      // Ignore events for other conversations
+      if (e.conversationId && e.conversationId !== activeConversationId) {
+        return;
+      }
       switch (e.type) {
         case "text-delta": {
           setMessages((prev) => {
@@ -535,7 +526,7 @@ function App() {
 
     setRuntimeStatus("connected");
     return cleanup;
-  }, [orbState]);
+  }, [orbState, activeConversationId]);
 
   // Load settings on startup
   useEffect(() => {
@@ -546,12 +537,16 @@ function App() {
     });
   }, []);
 
-  const send = (text: string) => {
+  const send = async (text: string) => {
     if (busy) return;
     setMessages((prev) => [...prev, { id: generateId(), role: "user", content: text, timestamp: Date.now() }]);
     setOrbState("processing");
     setToolActivity([]);
-    window.jarvis.ask(text, activeConversationId || undefined);
+    const result = await window.jarvis.ask(text, activeConversationId || undefined);
+    if (result.success && result.conversationId && result.conversationId !== activeConversationId) {
+      setActiveConversationId(result.conversationId);
+      setConversationLoaded(result.conversationId);
+    }
   };
 
   const stop = () => {
@@ -581,13 +576,19 @@ function App() {
 
   const handleSelectConversation = async (id: string) => {
     if (busy) {
-      // Stop current run first
+      // Stop current run first and wait for idle
       stop();
-      // Wait a bit for stop to process
-      setTimeout(() => {
-        setActiveConversationId(id || null);
-      }, 100);
-      return;
+      // Wait for idle by polling runtime status
+      await new Promise<void>((resolve) => {
+        const checkIdle = () => {
+          if (!busy) {
+            resolve();
+          } else {
+            setTimeout(checkIdle, 50);
+          }
+        };
+        checkIdle();
+      });
     }
     setActiveConversationId(id || null);
     if (id && id !== conversationLoaded) {

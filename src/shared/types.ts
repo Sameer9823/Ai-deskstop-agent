@@ -31,10 +31,10 @@ export interface AgentState {
 }
 
 export type Event =
-  | { type: "text-delta"; textDelta: string }
-  | { type: "tool-started"; toolName: string; toolCallId: string }
-  | { type: "tool-completed"; toolName: string; toolCallId: string; isError: boolean; result?: unknown }
-  | { type: "run-failed"; error: string }
-  | { type: "idle" }
-  | { type: "system-metrics"; metrics: SystemMetrics }
-  | { type: "runtime-status"; status: RuntimeStatus };
+  | { type: "text-delta"; textDelta: string; conversationId?: string }
+  | { type: "tool-started"; toolName: string; toolCallId: string; conversationId?: string }
+  | { type: "tool-completed"; toolName: string; toolCallId: string; isError: boolean; result?: unknown; conversationId?: string }
+  | { type: "run-failed"; error: string; conversationId?: string }
+  | { type: "idle"; conversationId?: string }
+  | { type: "system-metrics"; metrics: SystemMetrics; conversationId?: string }
+  | { type: "runtime-status"; status: RuntimeStatus; conversationId?: string };

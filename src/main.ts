@@ -84,8 +84,7 @@ function getEnvKeyName(provider: Provider): string {
 
 async function getApiKeyForRuntime(provider: Provider): Promise<string | undefined> {
   if (!validateProvider(provider)) return undefined;
-  const envKey = getEnvKeyName(provider);
-  if (process.env[envKey]) return process.env[envKey];
+  // Saved key takes priority over environment variable
   try {
     const keys = loadKeys();
     const encryptedBase64 = keys[provider];
@@ -96,6 +95,8 @@ async function getApiKeyForRuntime(provider: Provider): Promise<string | undefin
   } catch {
     // Key not found or decryption failed
   }
+  const envKey = getEnvKeyName(provider);
+  if (process.env[envKey]) return process.env[envKey];
   return undefined;
 }
 
@@ -109,6 +110,12 @@ function loadSettings(): { provider: Provider; model: string } {
       return { provider, model };
     }
   } catch {}
+  // Fallback to environment variables
+  const envProvider = process.env.JARVIS_PROVIDER;
+  const envModel = process.env.JARVIS_MODEL;
+  if (envProvider && validateProvider(envProvider)) {
+    return { provider: envProvider, model: envModel || "" };
+  }
   return defaults;
 }
 
@@ -127,49 +134,132 @@ app.whenReady().then(async () => {
   async function getRuntimeArgs() {
     const provider = currentSettings.provider;
     const model = currentSettings.model;
-    const apiKey = await getApiKeyForRuntime(provider);
-    return { provider, model, apiKey };
+    return { provider, model };
   }
 
   let runtimeProcess: ReturnType<typeof utilityProcess.fork> | null = null;
+  let runtimeToken = 0;
+  let restartQueue: (() => void)[] = [];
   let isRestarting = false;
 
-  const startRuntime = async () => {
-    const { provider, model, apiKey } = await getRuntimeArgs();
+  const startRuntime = async (token: number) => {
+    const { provider, model } = await getRuntimeArgs();
     const args = [
       path.join(app.getPath("userData"), "sessions"),
       provider,
       model,
-      apiKey || "",
+      "", // apiKey will be sent via postMessage
     ];
-    const p = utilityProcess.fork(path.join(here, "runtime.js"), args, { env: { ...process.env } });
-    p.on("message", (m) => { if (!win.isDestroyed()) win.webContents.send("event", m); });
+    const p = utilityProcess.fork(path.join(here, "runtime.js"), args, { env: getCleanEnv() });
+    p.on("message", async (m) => {
+      if (!win.isDestroyed()) win.webContents.send("event", m);
+      // Update conversation metadata on idle
+      if (m && typeof m === "object" && m.type === "idle" && m.conversationId) {
+        const sessionId = m.conversationId;
+        if (validateSessionId(sessionId)) {
+          try {
+            const filePath = getConversationPath(sessionId);
+            if (fs.existsSync(filePath)) {
+              const content = fs.readFileSync(filePath, "utf-8");
+              const data = JSON.parse(content);
+              const sessionsDir = path.join(app.getPath("userData"), "sessions", sessionId);
+              let messageCount = 0;
+              if (fs.existsSync(sessionsDir)) {
+                const { FileSessionStore } = await import("samai-sdk");
+                const store = new FileSessionStore(sessionsDir);
+                const sdkMessages = await store.getMessages(sessionId);
+                messageCount = sdkMessages.length;
+              }
+              data.updatedAt = Date.now();
+              data.messageCount = messageCount;
+              fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
+            }
+          } catch {
+            // Ignore errors updating metadata
+          }
+        }
+      }
+    });
     p.on("exit", () => {
       if (win.isDestroyed()) return;
-      if (!isRestarting) {
+      // Only auto-restart if this is still the current runtime
+      if (runtimeProcess === p) {
         win.webContents.send("event", { type: "run-failed", error: "Runtime stopped; restarting." });
         win.webContents.send("event", { type: "idle" });
         win.webContents.send("event", { type: "runtime-status", status: "connecting" });
-        setTimeout(() => { startRuntime(); }, 2000);
+        setTimeout(() => { startRuntime(++runtimeToken); }, 2000);
       }
     });
     return p;
   };
 
-  runtimeProcess = await startRuntime();
+  function getCleanEnv(): NodeJS.ProcessEnv {
+    const env = { ...process.env };
+    // Remove all provider API keys from env
+    for (const provider of PROVIDERS) {
+      const envKey = getEnvKeyName(provider);
+      delete env[envKey];
+    }
+    return env;
+  }
+
+  runtimeProcess = await startRuntime(runtimeToken);
+  
+  // Send API key to initial runtime
+  (async () => {
+    const { provider } = await getRuntimeArgs();
+    const apiKey = await getApiKeyForRuntime(provider);
+    if (apiKey && runtimeProcess) {
+      runtimeProcess.postMessage({ type: "set-api-key", apiKey });
+    }
+  })();
 
   async function getRuntime() {
-    return runtimeProcess!;
+    if (!runtimeProcess) {
+      // Should not happen, but fallback
+      runtimeProcess = await startRuntime(++runtimeToken);
+    }
+    return runtimeProcess;
   }
 
   async function restartRuntime() {
+    return new Promise<void>((resolve) => {
+      restartQueue.push(resolve);
+      processQueue();
+    });
+  }
+
+  async function processQueue() {
+    if (isRestarting || restartQueue.length === 0) return;
     isRestarting = true;
+    const resolve = restartQueue.shift()!;
+    
+    const oldToken = runtimeToken;
     if (runtimeProcess) {
       runtimeProcess.kill();
       runtimeProcess = null;
     }
+    
+    // Start new runtime with incremented token
+    runtimeProcess = await startRuntime(++runtimeToken);
+    
+    // Wait a tick to ensure the new process is ready
+    await new Promise(r => setTimeout(r, 100));
+    
+    // Send the API key to the new runtime
+    const { provider } = await getRuntimeArgs();
+    const apiKey = await getApiKeyForRuntime(provider);
+    if (apiKey) {
+      runtimeProcess!.postMessage({ type: "set-api-key", apiKey });
+    }
+    
     isRestarting = false;
-    runtimeProcess = await startRuntime();
+    resolve();
+    
+    // Process next in queue
+    if (restartQueue.length > 0) {
+      processQueue();
+    }
   }
 
   ipcMain.handle("settings:get-api-key", async (_e, provider: unknown) => {
@@ -282,7 +372,26 @@ app.whenReady().then(async () => {
       }
       const content = fs.readFileSync(filePath, "utf-8");
       const data = JSON.parse(content);
-      return { success: true, conversation: data };
+
+      // Load messages from SDK FileSessionStore
+      const sessionsDir = path.join(app.getPath("userData"), "sessions", sessionId);
+      let messages: unknown[] = [];
+      if (fs.existsSync(sessionsDir)) {
+        const { FileSessionStore } = await import("samai-sdk");
+        const store = new FileSessionStore(sessionsDir);
+        const session = await import("samai-sdk").then(m => m.createSession(sessionId, store, { maxMessages: 40 }));
+        const sdkMessages = await store.getMessages(sessionId);
+        messages = sdkMessages.map((m: unknown) => {
+          const msg = m as { role: string; content: unknown; timestamp?: number };
+          return {
+            role: msg.role,
+            content: typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content),
+            timestamp: msg.timestamp || Date.now(),
+          };
+        });
+      }
+
+      return { success: true, conversation: { ...data, messages } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : "Failed to load conversation" };
     }
@@ -336,9 +445,9 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle("ask", async (_e, payload: unknown) => {
-    if (typeof payload !== "object" || payload === null) return { success: false };
+    if (typeof payload !== "object" || payload === null) return { success: false, conversationId: undefined };
     const { text, conversationId } = payload as { text: string; conversationId?: string };
-    if (typeof text !== "string" || !text.trim() || text.length > 8000) return { success: false };
+    if (typeof text !== "string" || !text.trim() || text.length > 8000) return { success: false, conversationId: undefined };
 
     let targetConversationId = conversationId;
     if (!targetConversationId) {
@@ -355,12 +464,12 @@ app.whenReady().then(async () => {
       fs.writeFileSync(getConversationPath(sessionId), JSON.stringify(conversation, null, 2));
       targetConversationId = sessionId;
     } else if (!validateSessionId(targetConversationId)) {
-      return { success: false };
+      return { success: false, conversationId: undefined };
     }
 
     const rt = await getRuntime();
     rt.postMessage({ type: "ask", text, conversationId: targetConversationId });
-    return { success: true };
+    return { success: true, conversationId: targetConversationId };
   });
 
   ipcMain.handle("stop", async () => {
