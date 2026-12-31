@@ -43,6 +43,7 @@ import {
   Avatar,
   AvatarFallback,
   SettingsDialog,
+  ConversationsPanel,
 } from "./components";
 import "../ui.css";
 import { cn, formatTime, generateId } from "@/shared/utils";
@@ -51,6 +52,22 @@ import type { Settings } from "@/shared/settings";
 import { DEFAULT_SETTINGS } from "@/shared/settings";
 
 type Provider = "openai" | "anthropic" | "google" | "groq" | "ollama";
+
+interface ConversationMetadata {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messageCount: number;
+}
+
+interface Conversation {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: unknown[];
+}
 
 declare global {
   interface Window {
@@ -64,13 +81,20 @@ declare global {
         deleteApiKey: (provider: Provider) => Promise<{ success: boolean; error?: string }>;
         getConfig: () => Promise<{ success: boolean; config?: Record<Provider, { hasKey: boolean }>; error?: string }>;
       };
+      conversations: {
+        list: () => Promise<{ success: boolean; conversations?: ConversationMetadata[]; error?: string }>;
+        create: (title: string) => Promise<{ success: boolean; conversation?: ConversationMetadata; error?: string }>;
+        get: (sessionId: string) => Promise<{ success: boolean; conversation?: Conversation; error?: string }>;
+        update: (sessionId: string, updates: { title?: string }) => Promise<{ success: boolean; conversation?: Conversation; error?: string }>;
+        delete: (sessionId: string) => Promise<{ success: boolean; error?: string }>;
+      };
     };
   }
 }
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, comingSoon: false },
-  { id: "chat", label: "Conversations", icon: MessageSquare, comingSoon: true },
+  { id: "conversations", label: "Conversations", icon: MessageSquare, comingSoon: false },
   { id: "agents", label: "Agents", icon: BrainCircuit, comingSoon: true },
   { id: "tools", label: "Tools", icon: Terminal, comingSoon: true },
   { id: "memory", label: "Memory", icon: Database, comingSoon: true },
@@ -443,6 +467,7 @@ function App() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   
   const agentState: AgentState = {
     currentAgent: "JARVIS Orchestrator",
@@ -532,10 +557,24 @@ function App() {
     window.jarvis.ask(`[SYSTEM] Settings updated: ${newSettings.provider}/${newSettings.model}`);
   };
 
+  const handleSelectConversation = (id: string) => {
+    setActiveConversationId(id || null);
+    // TODO: Load conversation messages
+  };
+
+  const handleNewConversation = () => {
+    // The ConversationsPanel handles creation
+  };
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="grid h-screen w-screen grid-cols-[16rem_1fr_20rem] grid-rows-[3.5rem_1fr] bg-[#030817] text-cyan-100">
+      <div className="grid h-screen w-screen grid-cols-[16rem_20rem_1fr_20rem] grid-rows-[3.5rem_1fr] bg-[#030817] text-cyan-100">
         <Sidebar activeTab={activeTab} onTabChange={setActiveTab} onSettingsClick={() => setShowSettings(true)} />
+        <ConversationsPanel
+          activeConversationId={activeConversationId}
+          onSelectConversation={handleSelectConversation}
+          onNewConversation={handleNewConversation}
+        />
         <TopBar
           runtimeStatus={runtimeStatus}
           systemMetrics={systemMetrics}

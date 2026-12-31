@@ -10,3 +10,4 @@ export { Badge } from "./Badge";
 export { Avatar, AvatarFallback } from "./Avatar";
 export { Orb } from "./Orb";
 export { SettingsDialog } from "./SettingsDialog";
+export { ConversationsPanel } from "./ConversationsPanel";

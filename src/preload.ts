@@ -23,6 +23,51 @@ interface ConfigResult {
   error?: string;
 }
 
+interface ConversationMetadata {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messageCount: number;
+}
+
+interface Conversation {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: unknown[];
+}
+
+interface ListResult {
+  success: boolean;
+  conversations?: ConversationMetadata[];
+  error?: string;
+}
+
+interface CreateResult {
+  success: boolean;
+  conversation?: ConversationMetadata;
+  error?: string;
+}
+
+interface GetResult {
+  success: boolean;
+  conversation?: Conversation;
+  error?: string;
+}
+
+interface UpdateResult {
+  success: boolean;
+  conversation?: Conversation;
+  error?: string;
+}
+
+interface DeleteResult {
+  success: boolean;
+  error?: string;
+}
+
 contextBridge.exposeInMainWorld("jarvis", {
   ask: (text: string) => ipcRenderer.send("ask", text),
   stop: () => ipcRenderer.send("stop"),
@@ -36,5 +81,12 @@ contextBridge.exposeInMainWorld("jarvis", {
     setApiKey: (provider: Provider, key: string) => ipcRenderer.invoke("settings:set-api-key", provider, key) as Promise<ApiKeyResult>,
     deleteApiKey: (provider: Provider) => ipcRenderer.invoke("settings:delete-api-key", provider) as Promise<ApiKeyResult>,
     getConfig: () => ipcRenderer.invoke("settings:get-config") as Promise<ConfigResult>,
+  },
+  conversations: {
+    list: () => ipcRenderer.invoke("conversations:list") as Promise<ListResult>,
+    create: (title: string) => ipcRenderer.invoke("conversations:create", title) as Promise<CreateResult>,
+    get: (sessionId: string) => ipcRenderer.invoke("conversations:get", sessionId) as Promise<GetResult>,
+    update: (sessionId: string, updates: { title?: string }) => ipcRenderer.invoke("conversations:update", sessionId, updates) as Promise<UpdateResult>,
+    delete: (sessionId: string) => ipcRenderer.invoke("conversations:delete", sessionId) as Promise<DeleteResult>,
   },
 });

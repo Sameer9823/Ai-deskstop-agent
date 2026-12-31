@@ -2,12 +2,34 @@ import { app, BrowserWindow, ipcMain, utilityProcess, safeStorage } from "electr
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const PROVIDERS = ["openai", "anthropic", "google", "groq", "ollama"] as const;
 type Provider = typeof PROVIDERS[number];
 
 const KEYS_FILE = path.join(app.getPath("userData"), "api-keys.json");
+const CONVERSATIONS_DIR = path.join(app.getPath("userData"), "conversations");
+
+function ensureConversationsDir(): void {
+  if (!fs.existsSync(CONVERSATIONS_DIR)) {
+    fs.mkdirSync(CONVERSATIONS_DIR, { recursive: true });
+  }
+}
+
+function validateSessionId(sessionId: string): boolean {
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  return uuidRegex.test(sessionId);
+}
+
+function getConversationPath(sessionId: string): string {
+  if (!validateSessionId(sessionId)) throw new Error("Invalid session ID");
+  return path.join(CONVERSATIONS_DIR, `${sessionId}.json`);
+}
+
+function validateTitle(title: string): boolean {
+  return typeof title === "string" && title.trim().length > 0 && title.trim().length <= 200;
+}
 
 function validateProvider(provider: string): provider is Provider {
   return PROVIDERS.includes(provider as Provider);
@@ -125,6 +147,115 @@ app.whenReady().then(() => {
       config[provider] = { hasKey: !!key };
     }
     return { success: true, config };
+  });
+
+  ipcMain.handle("conversations:list", async () => {
+    ensureConversationsDir();
+    try {
+      const files = fs.readdirSync(CONVERSATIONS_DIR);
+      const conversations = files
+        .filter((f) => f.endsWith(".json"))
+        .map((f) => {
+          const sessionId = f.slice(0, -5);
+          if (!validateSessionId(sessionId)) return null;
+          const filePath = path.join(CONVERSATIONS_DIR, f);
+          const content = fs.readFileSync(filePath, "utf-8");
+          const data = JSON.parse(content);
+          return {
+            id: data.id || sessionId,
+            title: data.title || "Untitled",
+            createdAt: data.createdAt || 0,
+            updatedAt: data.updatedAt || 0,
+            messageCount: data.messages?.length || 0,
+          };
+        })
+        .filter((c): c is NonNullable<typeof c> => c !== null)
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+      return { success: true, conversations };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : "Failed to list conversations" };
+    }
+  });
+
+  ipcMain.handle("conversations:create", async (_e, title: unknown) => {
+    ensureConversationsDir();
+    const titleStr = typeof title === "string" ? title : "";
+    if (!validateTitle(titleStr)) return { success: false, error: "Invalid title" };
+    const sessionId = randomUUID();
+    const now = Date.now();
+    const conversation = {
+      id: sessionId,
+      title: titleStr.trim(),
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    };
+    try {
+      fs.writeFileSync(getConversationPath(sessionId), JSON.stringify(conversation, null, 2));
+      return { success: true, conversation: { ...conversation, messageCount: 0 } };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : "Failed to create conversation" };
+    }
+  });
+
+  ipcMain.handle("conversations:get", async (_e, sessionId: unknown) => {
+    if (typeof sessionId !== "string" || !validateSessionId(sessionId)) {
+      return { success: false, error: "Invalid session ID" };
+    }
+    try {
+      const filePath = getConversationPath(sessionId);
+      if (!fs.existsSync(filePath)) {
+        return { success: false, error: "Conversation not found" };
+      }
+      const content = fs.readFileSync(filePath, "utf-8");
+      const data = JSON.parse(content);
+      return { success: true, conversation: data };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : "Failed to load conversation" };
+    }
+  });
+
+  ipcMain.handle("conversations:update", async (_e, sessionId: unknown, updates: unknown) => {
+    if (typeof sessionId !== "string" || !validateSessionId(sessionId)) {
+      return { success: false, error: "Invalid session ID" };
+    }
+    if (typeof updates !== "object" || updates === null) {
+      return { success: false, error: "Invalid updates" };
+    }
+    const { title } = updates as { title?: string };
+    if (title !== undefined && !validateTitle(title)) {
+      return { success: false, error: "Invalid title" };
+    }
+    try {
+      const filePath = getConversationPath(sessionId);
+      if (!fs.existsSync(filePath)) {
+        return { success: false, error: "Conversation not found" };
+      }
+      const content = fs.readFileSync(filePath, "utf-8");
+      const data = JSON.parse(content);
+      if (title !== undefined) data.title = title.trim();
+      data.updatedAt = Date.now();
+      fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
+      return { success: true, conversation: data };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : "Failed to update conversation" };
+    }
+  });
+
+  ipcMain.handle("conversations:delete", async (_e, sessionId: unknown) => {
+    if (typeof sessionId !== "string" || !validateSessionId(sessionId)) {
+      return { success: false, error: "Invalid session ID" };
+    }
+    try {
+      const filePath = getConversationPath(sessionId);
+      if (!fs.existsSync(filePath)) {
+        return { success: false, error: "Conversation not found" };
+      }
+      fs.unlinkSync(filePath);
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : "Failed to delete conversation" };
+    }
   });
 
   ipcMain.on("ask", (_e, text: unknown) => {
