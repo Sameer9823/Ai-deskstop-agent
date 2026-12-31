@@ -34,7 +34,7 @@ async function testMissingModel() {
     await import("./dist-electron/runtime.js");
     await new Promise(r => setTimeout(r, 100));
     assert.ok(handler, "Handler not registered");
-    await handler({ data: { type: "ask", text: "hi" } });
+    await handler({ data: { type: "ask", text: "hi", conversationId: "test-conv" } });
     await new Promise(r => setTimeout(r, 3000));
 
     const err = sent.find(e => e.type === "run-failed");

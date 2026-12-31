@@ -19,7 +19,7 @@ const providers = { openai, anthropic, google, groq, ollama };
 const sessionsDir = process.argv[2];
 const providerName = process.argv[3] as keyof typeof providers;
 const model = process.argv[4];
-const apiKey = process.argv[5] || undefined;
+let apiKey = process.argv[5] || undefined;
 const port = process.parentPort;
 
 const systemInfo = defineTool({
@@ -35,8 +35,22 @@ const systemInfo = defineTool({
   }),
 });
 
-const session = createSession("main", new FileSessionStore(sessionsDir), { maxMessages: 40 });
+const sessionCache = new Map<string, ReturnType<typeof createSession>>();
+
+function getSession(conversationId: string) {
+  let session = sessionCache.get(conversationId);
+  if (!session) {
+    const conversationDir = path.join(sessionsDir, conversationId);
+    session = createSession(conversationId, new FileSessionStore(conversationDir), { maxMessages: 40 });
+    sessionCache.set(conversationId, session);
+  }
+  return session;
+}
+
+import path from "node:path";
+
 let abort: AbortController | undefined;
+let currentConversationId: string | undefined;
 
 function send(event: object) {
   port.postMessage(event);
@@ -76,8 +90,6 @@ function emitSystemMetrics() {
       cpuPercent,
       ramUsedGB: used / 2 ** 30,
       ramTotalGB: total / 2 ** 30,
-      networkUpKBps: 0,
-      networkDownKBps: 0,
     },
   });
 }
@@ -89,13 +101,25 @@ emitSystemMetrics();
 send({ type: "runtime-status", status: "connected" });
 
 port.on("message", async ({ data }) => {
+  if (data.type === "set-api-key") {
+    if (typeof data.apiKey === "string") {
+      apiKey = data.apiKey;
+    }
+    return;
+  }
   if (data.type === "stop") return abort?.abort();
   if (abort) return;
+  if (data.type !== "ask") return;
+  const { text, conversationId } = data;
+  if (!text || !conversationId) return;
+
+  currentConversationId = conversationId;
   abort = new AbortController();
   let failed = false;
   let idleSent = false;
   try {
     if (!model || !providers[providerName]) throw new Error("Provider or model not configured.");
+    if (!apiKey) throw new Error("API key not set.");
     const providerFn = providers[providerName];
     const client = createClient({ provider: providerFn({ apiKey }) });
     const agent = defineAgent({
@@ -104,7 +128,8 @@ port.on("message", async ({ data }) => {
       tools: [systemInfo],
       instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it.",
     });
-    for await (const event of runAgentStream(client, agent, data.text, { session, signal: abort.signal })) {
+    const session = getSession(conversationId);
+    for await (const event of runAgentStream(client, agent, text, { session, signal: abort.signal })) {
       failed ||= event.type === "run-failed";
       switch (event.type) {
         case "text-delta":

@@ -6,8 +6,6 @@ export interface SystemMetrics {
   cpuPercent: number;
   ramUsedGB: number;
   ramTotalGB: number;
-  networkUpKBps: number;
-  networkDownKBps: number;
 }
 
 export interface Message {

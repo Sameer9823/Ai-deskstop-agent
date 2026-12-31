@@ -6,7 +6,7 @@ type Event =
   | { type: "tool-completed"; toolName: string; toolCallId: string; isError: boolean; result?: unknown }
   | { type: "run-failed"; error: string }
   | { type: "idle" }
-  | { type: "system-metrics"; metrics: { cpuPercent: number; ramUsedGB: number; ramTotalGB: number; networkUpKBps: number; networkDownKBps: number } }
+  | { type: "system-metrics"; metrics: { cpuPercent: number; ramUsedGB: number; ramTotalGB: number } }
   | { type: "runtime-status"; status: "connected" | "connecting" | "disconnected" | "error" };
 
 type Provider = "openai" | "anthropic" | "google" | "groq" | "ollama";
@@ -69,8 +69,8 @@ interface DeleteResult {
 }
 
 contextBridge.exposeInMainWorld("jarvis", {
-  ask: (text: string) => ipcRenderer.send("ask", text),
-  stop: () => ipcRenderer.send("stop"),
+  ask: (text: string, conversationId?: string) => ipcRenderer.invoke("ask", { text, conversationId }),
+  stop: () => ipcRenderer.invoke("stop"),
   onEvent: (cb: (e: Event) => void) => {
     const f = (_: unknown, e: Event) => cb(e);
     ipcRenderer.on("event", f);
@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld("jarvis", {
     deleteApiKey: (provider: Provider) => ipcRenderer.invoke("settings:delete-api-key", provider) as Promise<ApiKeyResult>,
     getConfig: () => ipcRenderer.invoke("settings:get-config") as Promise<ConfigResult>,
     update: (settings: { provider?: string; model?: string }) => ipcRenderer.invoke("settings:update", settings) as Promise<ApiKeyResult>,
+    get: () => ipcRenderer.invoke("settings:get") as Promise<{ success: boolean; settings: { provider: Provider; model: string } }>,
   },
   conversations: {
     list: () => ipcRenderer.invoke("conversations:list") as Promise<ListResult>,
