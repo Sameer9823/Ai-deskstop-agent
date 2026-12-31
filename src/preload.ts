@@ -1,13 +1,13 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 type Event =
-  | { type: "text-delta"; textDelta: string }
-  | { type: "tool-started"; toolName: string; toolCallId: string }
-  | { type: "tool-completed"; toolName: string; toolCallId: string; isError: boolean; result?: unknown }
-  | { type: "run-failed"; error: string }
-  | { type: "idle" }
-  | { type: "system-metrics"; metrics: { cpuPercent: number; ramUsedGB: number; ramTotalGB: number } }
-  | { type: "runtime-status"; status: "connected" | "connecting" | "disconnected" | "error" };
+  | { type: "text-delta"; textDelta: string; conversationId?: string }
+  | { type: "tool-started"; toolName: string; toolCallId: string; conversationId?: string }
+  | { type: "tool-completed"; toolName: string; toolCallId: string; isError: boolean; result?: unknown; conversationId?: string }
+  | { type: "run-failed"; error: string; conversationId?: string }
+  | { type: "idle"; conversationId?: string }
+  | { type: "system-metrics"; metrics: { cpuPercent: number; ramUsedGB: number; ramTotalGB: number }; conversationId?: string }
+  | { type: "runtime-status"; status: "connected" | "connecting" | "disconnected" | "error"; conversationId?: string };
 
 type Provider = "openai" | "anthropic" | "google" | "groq" | "ollama";
 
@@ -69,7 +69,7 @@ interface DeleteResult {
 }
 
 contextBridge.exposeInMainWorld("jarvis", {
-  ask: (text: string, conversationId?: string) => ipcRenderer.invoke("ask", { text, conversationId }),
+  ask: (text: string, conversationId?: string) => ipcRenderer.invoke("ask", { text, conversationId }) as Promise<{ success: boolean; conversationId?: string }>,
   stop: () => ipcRenderer.invoke("stop"),
   onEvent: (cb: (e: Event) => void) => {
     const f = (_: unknown, e: Event) => cb(e);

@@ -49,10 +49,22 @@ function getSession(conversationId: string) {
 
 import path from "node:path";
 
+type RuntimeEvent =
+  | { type: "text-delta"; textDelta: string; conversationId?: string }
+  | { type: "tool-started"; toolName: string; toolCallId: string; conversationId?: string }
+  | { type: "tool-completed"; toolName: string; toolCallId: string; isError: boolean; result?: unknown; conversationId?: string }
+  | { type: "run-failed"; error: string; conversationId?: string }
+  | { type: "idle"; conversationId?: string }
+  | { type: "system-metrics"; metrics: { cpuPercent: number; ramUsedGB: number; ramTotalGB: number }; conversationId?: string }
+  | { type: "runtime-status"; status: "connected" | "connecting" | "disconnected" | "error"; conversationId?: string };
+
 let abort: AbortController | undefined;
 let currentConversationId: string | undefined;
 
-function send(event: object) {
+function send(event: RuntimeEvent) {
+  if (currentConversationId) {
+    event.conversationId = currentConversationId;
+  }
   port.postMessage(event);
 }
 
@@ -119,9 +131,11 @@ port.on("message", async ({ data }) => {
   let idleSent = false;
   try {
     if (!model || !providers[providerName]) throw new Error("Provider or model not configured.");
-    if (!apiKey) throw new Error("API key not set.");
     const providerFn = providers[providerName];
-    const client = createClient({ provider: providerFn({ apiKey }) });
+    // Ollama doesn't require an API key
+    const needsApiKey = providerName !== "ollama";
+    if (needsApiKey && !apiKey) throw new Error("API key not set.");
+    const client = createClient({ provider: providerFn(needsApiKey ? { apiKey } : {}) });
     const agent = defineAgent({
       name: "JARVIS",
       model,
