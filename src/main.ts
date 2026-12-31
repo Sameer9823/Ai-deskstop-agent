@@ -128,6 +128,12 @@ app.whenReady().then(async () => {
     webPreferences: { preload: path.join(here, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+    const url = details?.requestingUrl || "";
+    const isAppPage = url.startsWith("file://") || url.includes("localhost");
+    if (permission === "media" && isAppPage) callback(true);
+    else callback(false);
+  });
 
   let currentSettings = loadSettings();
 
@@ -486,7 +492,7 @@ await launchRuntime();
   });
 
   ipcMain.handle("voice:speak", async (_e, text: unknown) => {
-    if (typeof text !== "string" || !text.trim()) return { success: false, error: "Invalid text" };
+    if (typeof text !== "string" || !text.trim() || text.length > 4000) return { success: false, error: "Invalid text" };
     const key = await getApiKeyForRuntime("openai");
     if (!key) return { success: false, error: "OpenAI API key not set" };
     try {
