@@ -40,6 +40,10 @@ function send(event: object) {
   port.postMessage(event);
 }
 
+let prevIdle = 0;
+let prevTotal = 0;
+let firstSample = true;
+
 function emitSystemMetrics() {
   const total = os.totalmem();
   const free = os.freemem();
@@ -53,7 +57,16 @@ function emitSystemMetrics() {
     }
     idle += cpu.times.idle;
   }
-  const cpuPercent = totalCpu > 0 ? ((totalCpu - idle) / totalCpu) * 100 : 0;
+
+  let cpuPercent = 0;
+  if (!firstSample && totalCpu > prevTotal) {
+    const idleDelta = idle - prevIdle;
+    const totalDelta = totalCpu - prevTotal;
+    cpuPercent = ((totalDelta - idleDelta) / totalDelta) * 100;
+  }
+  firstSample = false;
+  prevIdle = idle;
+  prevTotal = totalCpu;
 
   send({
     type: "system-metrics",
@@ -70,11 +83,15 @@ function emitSystemMetrics() {
 setInterval(emitSystemMetrics, 5000);
 emitSystemMetrics();
 
+// Signal that runtime is ready
+send({ type: "runtime-status", status: "connected" });
+
 port.on("message", async ({ data }) => {
   if (data.type === "stop") return abort?.abort();
   if (abort) return;
   abort = new AbortController();
   let failed = false;
+  let idleSent = false;
   try {
     if (!model || !providers[name]) throw new Error("Set JARVIS_PROVIDER and JARVIS_MODEL, then restart.");
     const client = createClient({ provider: providers[name]() });
@@ -100,17 +117,26 @@ port.on("message", async ({ data }) => {
           send({ type: "run-failed", error: event.error });
           break;
         case "run-completed":
-          send({ type: "idle" });
+          if (!idleSent) {
+            send({ type: "idle" });
+            idleSent = true;
+          }
           break;
         default:
           break;
       }
     }
-    if (!failed) send({ type: "idle" });
+    if (!failed && !idleSent) {
+      send({ type: "idle" });
+      idleSent = true;
+    }
   } catch (e) {
     if (!failed) send({ type: "run-failed", error: e instanceof Error ? e.message : String(e) });
   } finally {
     abort = undefined;
-    if (!failed) send({ type: "idle" });
+    if (!failed && !idleSent) {
+      send({ type: "idle" });
+      idleSent = true;
+    }
   }
 });
