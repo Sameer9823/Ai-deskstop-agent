@@ -490,6 +490,9 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   const [conversationLoaded, setConversationLoaded] = useState<string | null>(null);
   const runTextRef = useRef("");
   const speakReqRef = useRef(0);
+  const runActiveRef = useRef(false);
+  const runIdRef = useRef(0);
+  const stoppedRef = useRef(false);
   
   const { recording, startRecording, stopRecording } = useVoice();
   const voiceInitiatedRef = useRef(false);
@@ -511,6 +514,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
       }
       switch (e.type) {
         case "text-delta": {
+          if (stoppedRef.current) break;
           runTextRef.current += e.textDelta;
           setMessages((prev) => {
             const last = prev[prev.length - 1];
@@ -542,6 +546,9 @@ const idleResolverRef = useRef<(() => void) | null>(null);
         case "run-failed": {
           voiceInitiatedRef.current = false;
           runTextRef.current = "";
+          runActiveRef.current = false;
+          stoppedRef.current = true;
+          runIdRef.current++;
           setMessages((prev) => [...prev, { id: generateId(), role: "error", content: e.error, timestamp: Date.now() }]);
           setOrbState("error");
           setRuntimeStatus("error");
@@ -550,6 +557,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
         case "idle": {
           setOrbState("idle");
           setRuntimeStatus("connected");
+          runActiveRef.current = false;
           if (idleResolverRef.current) { idleResolverRef.current(); idleResolverRef.current = null; }
           if (voiceInitiatedRef.current) {
             voiceInitiatedRef.current = false;
@@ -598,7 +606,10 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   }, []);
 
   const send = async (text: string) => {
-    if (busy || transcribing) return;
+    if (runActiveRef.current) return;
+    runActiveRef.current = true;
+    runIdRef.current++;
+    stoppedRef.current = false;
     setMessages((prev) => [...prev, { id: generateId(), role: "user", content: text, timestamp: Date.now() }]);
     setOrbState("processing");
     setToolActivity([]);
@@ -617,6 +628,9 @@ const idleResolverRef = useRef<(() => void) | null>(null);
     speakReqRef.current++;
     voiceInitiatedRef.current = false;
     runTextRef.current = "";
+    runActiveRef.current = false;
+    stoppedRef.current = true;
+    runIdRef.current++;
   };
 
   const handleInputChange = (value: string) => {
@@ -624,10 +638,12 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   };
 
   const handleMic = async () => {
-    if (recording) { stopRecording(); speakReqRef.current++; if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; } return; }
+    // Always stop audio first
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    speakReqRef.current++;
+    if (recording) { stopRecording(); return; }
     if (transcribing) return;
-    // If streaming/speaking, stop first
-    if (busy) {
+    if (runActiveRef.current) {
       stop();
       await new Promise<void>((resolve) => { idleResolverRef.current = resolve; });
     }
