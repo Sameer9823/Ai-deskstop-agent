@@ -10,6 +10,7 @@ type Provider = typeof PROVIDERS[number];
 
 const KEYS_FILE = path.join(app.getPath("userData"), "api-keys.json");
 const CONVERSATIONS_DIR = path.join(app.getPath("userData"), "conversations");
+const SETTINGS_FILE = path.join(app.getPath("userData"), "settings.json");
 
 function ensureConversationsDir(): void {
   if (!fs.existsSync(CONVERSATIONS_DIR)) {
@@ -52,7 +53,12 @@ async function setApiKey(provider: Provider, key: string): Promise<void> {
   if (!validateProvider(provider)) throw new Error("Invalid provider");
   if (typeof key !== "string" || key.length === 0) throw new Error("Key must be non-empty string");
   if (key.length > 4096) throw new Error("Key too long");
-  const encrypted = safeStorage.encryptString(key);
+  let encrypted: Buffer;
+  try {
+    encrypted = safeStorage.encryptString(key);
+  } catch {
+    throw new Error("Encryption unavailable");
+  }
   const keys = loadKeys();
   keys[provider] = encrypted.toString("base64");
   saveKeys(keys);
@@ -93,13 +99,30 @@ async function getApiKeyForRuntime(provider: Provider): Promise<string | undefin
   return undefined;
 }
 
-app.whenReady().then(() => {
+function loadSettings(): { provider: Provider; model: string } {
+  const defaults = { provider: "openai" as Provider, model: "" };
+  try {
+    if (fs.existsSync(SETTINGS_FILE)) {
+      const data = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf-8"));
+      const provider = data.provider && validateProvider(data.provider) ? data.provider : defaults.provider;
+      const model = typeof data.model === "string" ? data.model : "";
+      return { provider, model };
+    }
+  } catch {}
+  return defaults;
+}
+
+function saveSettings(settings: { provider: Provider; model: string }): void {
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+}
+
+app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 1400, height: 900, backgroundColor: "#030817",
     webPreferences: { preload: path.join(here, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
 
-  let currentSettings = { provider: "openai" as Provider, model: "" };
+  let currentSettings = loadSettings();
 
   async function getRuntimeArgs() {
     const provider = currentSettings.provider;
@@ -108,7 +131,10 @@ app.whenReady().then(() => {
     return { provider, model, apiKey };
   }
 
-  const start = async () => {
+  let runtimeProcess: ReturnType<typeof utilityProcess.fork> | null = null;
+  let isRestarting = false;
+
+  const startRuntime = async () => {
     const { provider, model, apiKey } = await getRuntimeArgs();
     const args = [
       path.join(app.getPath("userData"), "sessions"),
@@ -120,16 +146,30 @@ app.whenReady().then(() => {
     p.on("message", (m) => { if (!win.isDestroyed()) win.webContents.send("event", m); });
     p.on("exit", () => {
       if (win.isDestroyed()) return;
-      win.webContents.send("event", { type: "run-failed", error: "Runtime stopped; restarting." });
-      win.webContents.send("event", { type: "idle" });
-      win.webContents.send("event", { type: "runtime-status", status: "connecting" });
-      setTimeout(() => { start(); }, 2000);
+      if (!isRestarting) {
+        win.webContents.send("event", { type: "run-failed", error: "Runtime stopped; restarting." });
+        win.webContents.send("event", { type: "idle" });
+        win.webContents.send("event", { type: "runtime-status", status: "connecting" });
+        setTimeout(() => { startRuntime(); }, 2000);
+      }
     });
     return p;
   };
-  let runtimePromise = start();
+
+  runtimeProcess = await startRuntime();
+
   async function getRuntime() {
-    return runtimePromise;
+    return runtimeProcess!;
+  }
+
+  async function restartRuntime() {
+    isRestarting = true;
+    if (runtimeProcess) {
+      runtimeProcess.kill();
+      runtimeProcess = null;
+    }
+    isRestarting = false;
+    runtimeProcess = await startRuntime();
   }
 
   ipcMain.handle("settings:get-api-key", async (_e, provider: unknown) => {
@@ -173,8 +213,13 @@ app.whenReady().then(() => {
     const { provider, model } = settings as { provider?: string; model?: string };
     if (provider !== undefined && validateProvider(provider)) currentSettings.provider = provider;
     if (model !== undefined && typeof model === "string") currentSettings.model = model;
-    runtimePromise = start();
+    saveSettings(currentSettings);
+    await restartRuntime();
     return { success: true };
+  });
+
+  ipcMain.handle("settings:get", async () => {
+    return { success: true, settings: currentSettings };
   });
 
   ipcMain.handle("conversations:list", async () => {
@@ -280,22 +325,50 @@ app.whenReady().then(() => {
         return { success: false, error: "Conversation not found" };
       }
       fs.unlinkSync(filePath);
+      const sessionsDir = path.join(app.getPath("userData"), "sessions", sessionId);
+      if (fs.existsSync(sessionsDir)) {
+        fs.rmSync(sessionsDir, { recursive: true, force: true });
+      }
       return { success: true };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : "Failed to delete conversation" };
     }
   });
 
-  ipcMain.on("ask", async (_e, text: unknown) => {
-    if (typeof text === "string" && text.trim() && text.length <= 8000) {
-      const rt = await getRuntime();
-      rt.postMessage({ type: "ask", text });
+  ipcMain.handle("ask", async (_e, payload: unknown) => {
+    if (typeof payload !== "object" || payload === null) return { success: false };
+    const { text, conversationId } = payload as { text: string; conversationId?: string };
+    if (typeof text !== "string" || !text.trim() || text.length > 8000) return { success: false };
+
+    let targetConversationId = conversationId;
+    if (!targetConversationId) {
+      // Create a new conversation on first message
+      const sessionId = randomUUID();
+      const now = Date.now();
+      const conversation = {
+        id: sessionId,
+        title: text.slice(0, 50) || "New conversation",
+        createdAt: now,
+        updatedAt: now,
+        messages: [],
+      };
+      fs.writeFileSync(getConversationPath(sessionId), JSON.stringify(conversation, null, 2));
+      targetConversationId = sessionId;
+    } else if (!validateSessionId(targetConversationId)) {
+      return { success: false };
     }
+
+    const rt = await getRuntime();
+    rt.postMessage({ type: "ask", text, conversationId: targetConversationId });
+    return { success: true };
   });
-  ipcMain.on("stop", async () => {
+
+  ipcMain.handle("stop", async () => {
     const rt = await getRuntime();
     rt.postMessage({ type: "stop" });
+    return { success: true };
   });
+
   win.loadFile(path.join(here, "../dist/index.html"));
 });
 app.on("window-all-closed", () => app.quit());

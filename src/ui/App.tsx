@@ -72,7 +72,7 @@ interface Conversation {
 declare global {
   interface Window {
     jarvis: {
-      ask: (t: string) => void;
+      ask: (text: string, conversationId?: string) => void;
       stop: () => void;
       onEvent: (cb: (e: Event) => void) => () => void;
       settings: {
@@ -81,6 +81,7 @@ declare global {
         deleteApiKey: (provider: Provider) => Promise<{ success: boolean; error?: string }>;
         getConfig: () => Promise<{ success: boolean; config?: Record<Provider, { hasKey: boolean }>; error?: string }>;
         update: (settings: { provider?: string; model?: string }) => Promise<{ success: boolean; error?: string }>;
+        get: () => Promise<{ success: boolean; settings: { provider: Provider; model: string } }>;
       };
       conversations: {
         list: () => Promise<{ success: boolean; conversations?: ConversationMetadata[]; error?: string }>;
@@ -469,6 +470,7 @@ function App() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [conversationLoaded, setConversationLoaded] = useState<string | null>(null);
   
   const agentState: AgentState = {
     currentAgent: "JARVIS Orchestrator",
@@ -535,11 +537,21 @@ function App() {
     return cleanup;
   }, [orbState]);
 
+  // Load settings on startup
+  useEffect(() => {
+    window.jarvis.settings.get().then((result) => {
+      if (result.success && result.settings) {
+        setSettings(result.settings);
+      }
+    });
+  }, []);
+
   const send = (text: string) => {
+    if (busy) return;
     setMessages((prev) => [...prev, { id: generateId(), role: "user", content: text, timestamp: Date.now() }]);
     setOrbState("processing");
     setToolActivity([]);
-    window.jarvis.ask(text);
+    window.jarvis.ask(text, activeConversationId || undefined);
   };
 
   const stop = () => {
@@ -551,16 +563,55 @@ function App() {
     setInputValue(value);
   };
 
-  const handleSaveSettings = (newSettings: Settings) => {
+  const handleSaveSettings = async (newSettings: Settings) => {
     setSettings(newSettings);
     setShowSettings(false);
-    // TODO: Send to main process to save
-    window.jarvis.ask(`[SYSTEM] Settings updated: ${newSettings.provider}/${newSettings.model}`);
+    try {
+      await window.jarvis.settings.update(newSettings);
+      // Send API key to runtime
+      const keyResult = await window.jarvis.settings.getApiKey(newSettings.provider);
+      if (keyResult.success && keyResult.hasKey) {
+        // The runtime will get the key via its own getApiKeyForRuntime
+        // We just need to ensure the runtime has the updated provider/model
+      }
+    } catch (err) {
+      console.error("Failed to update settings:", err);
+    }
   };
 
-  const handleSelectConversation = (id: string) => {
+  const handleSelectConversation = async (id: string) => {
+    if (busy) {
+      // Stop current run first
+      stop();
+      // Wait a bit for stop to process
+      setTimeout(() => {
+        setActiveConversationId(id || null);
+      }, 100);
+      return;
+    }
     setActiveConversationId(id || null);
-    // TODO: Load conversation messages
+    if (id && id !== conversationLoaded) {
+      // Load conversation messages
+      try {
+        const result = await window.jarvis.conversations.get(id);
+        if (result.success && result.conversation) {
+          const msgs: Message[] = [];
+          for (const msg of result.conversation.messages || []) {
+            const m = msg as { role: string; content: string; timestamp?: number };
+            if (m.role === "user" || m.role === "assistant" || m.role === "error") {
+              msgs.push({ id: generateId(), role: m.role, content: m.content, timestamp: m.timestamp || Date.now() });
+            }
+          }
+          setMessages(msgs);
+          setConversationLoaded(id);
+        }
+      } catch (err) {
+        console.error("Failed to load conversation:", err);
+      }
+    } else if (!id) {
+      setMessages([]);
+      setConversationLoaded(null);
+    }
   };
 
   const handleNewConversation = () => {
