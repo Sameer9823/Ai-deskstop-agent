@@ -7,7 +7,6 @@ import {
   MicOff,
   Cpu,
   HardDrive,
-  Wifi,
   Activity,
   Shield,
   Settings,
@@ -44,8 +43,11 @@ import {
   Avatar,
   AvatarFallback,
 } from "./components";
+import "../ui.css";
 import { cn, formatTime, generateId } from "@/shared/utils";
 import type { OrbState, RuntimeStatus, Message, ToolActivity, AgentState, SystemMetrics, Event } from "@/shared/types";
+
+declare global { interface Window { jarvis: { ask(t: string): void; stop(): void; onEvent(cb: (e: Event) => void): () => void } } }
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, comingSoon: false },
@@ -150,7 +152,7 @@ function TopBar({ runtimeStatus, systemMetrics, microphoneActive, onMicToggle }:
         </div>
       </div>
 
-      <div className="flex flex-1 items-center justify-center gap-6">
+            <div className="flex flex-1 items-center justify-center gap-6">
         {systemMetrics && (
           <>
             <div className="flex items-center gap-2 text-xs text-cyan-500">
@@ -161,11 +163,6 @@ function TopBar({ runtimeStatus, systemMetrics, microphoneActive, onMicToggle }:
             <div className="flex items-center gap-2 text-xs text-cyan-500">
               <HardDrive className="h-3.5 w-3.5" />
               <span>{systemMetrics.ramUsedGB.toFixed(1)} / {systemMetrics.ramTotalGB.toFixed(0)} GB RAM</span>
-            </div>
-            <Separator orientation="vertical" className="h-5" />
-            <div className="flex items-center gap-2 text-xs text-cyan-500">
-              <Wifi className="h-3.5 w-3.5" />
-              <span>↑{systemMetrics.networkUpKBps.toFixed(0)} ↓{systemMetrics.networkDownKBps.toFixed(0)} KB/s</span>
             </div>
           </>
         )}
@@ -255,6 +252,7 @@ function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, on
     e.preventDefault();
     if (disabled || !inputValue.trim()) return;
     onSend(inputValue.trim());
+    onInputChange("");
   };
 
   return (
