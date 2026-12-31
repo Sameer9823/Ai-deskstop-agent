@@ -469,6 +469,35 @@ await launchRuntime();
     return { success: true };
   });
 
+  ipcMain.handle("voice:transcribe", async (_e, audioBase64: unknown, filename: unknown) => {
+    if (typeof audioBase64 !== "string") return { success: false, error: "Invalid audio" };
+    if (audioBase64.length > 15_000_000) return { success: false, error: "Audio too large" };
+    const fn = typeof filename === "string" ? filename : "audio.webm";
+    const key = await getApiKeyForRuntime("openai");
+    if (!key) return { success: false, error: "OpenAI API key not set" };
+    try {
+      const { transcribeAudio } = await import("samai-sdk");
+      const buf = Buffer.from(audioBase64, "base64");
+      const res = await transcribeAudio({ audio: buf, filename: fn, apiKey: key });
+      return { success: true, text: res.text };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : "Transcription failed" };
+    }
+  });
+
+  ipcMain.handle("voice:speak", async (_e, text: unknown) => {
+    if (typeof text !== "string" || !text.trim()) return { success: false, error: "Invalid text" };
+    const key = await getApiKeyForRuntime("openai");
+    if (!key) return { success: false, error: "OpenAI API key not set" };
+    try {
+      const { generateSpeech } = await import("samai-sdk");
+      const res = await generateSpeech({ input: text, apiKey: key });
+      return { success: true, audioBase64: res.audio.toString("base64"), contentType: res.contentType };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : "Speech failed" };
+    }
+  });
+
   win.loadFile(path.join(here, "../dist/index.html"));
 });
 app.on("window-all-closed", () => app.quit());

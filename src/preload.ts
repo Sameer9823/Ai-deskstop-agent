@@ -84,8 +84,11 @@ contextBridge.exposeInMainWorld("jarvis", {
     update: (settings: { provider?: string; model?: string }) => ipcRenderer.invoke("settings:update", settings) as Promise<ApiKeyResult>,
     get: () => ipcRenderer.invoke("settings:get") as Promise<{ success: boolean; settings: { provider: Provider; model: string } }>,
   },
+  voice: {
+    transcribe: (audioBase64: string, filename?: string) => ipcRenderer.invoke("voice:transcribe", audioBase64, filename),
+    speak: (text: string) => ipcRenderer.invoke("voice:speak", text),
+  },
   conversations: {
-    list: () => ipcRenderer.invoke("conversations:list") as Promise<ListResult>,
     create: (title: string) => ipcRenderer.invoke("conversations:create", title) as Promise<CreateResult>,
     get: (sessionId: string) => ipcRenderer.invoke("conversations:get", sessionId) as Promise<GetResult>,
     update: (sessionId: string, updates: { title?: string }) => ipcRenderer.invoke("conversations:update", sessionId, updates) as Promise<UpdateResult>,
