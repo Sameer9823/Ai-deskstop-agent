@@ -1,8 +1,19 @@
 // Runs in an Electron utilityProcess: holds API keys and the SamAI agent.
 import os from "node:os";
 import { z } from "zod";
-import { createClient, createSession, defineAgent, defineTool, FileSessionStore, runAgentStream,
-  openai, anthropic, google, groq, ollama } from "samai-sdk";
+import {
+  createClient,
+  createSession,
+  defineAgent,
+  defineTool,
+  FileSessionStore,
+  runAgentStream,
+  openai,
+  anthropic,
+  google,
+  groq,
+  ollama,
+} from "samai-sdk";
 
 const providers = { openai, anthropic, google, groq, ollama };
 const name = (process.env.JARVIS_PROVIDER ?? "openai") as keyof typeof providers;
@@ -14,11 +25,50 @@ const systemInfo = defineTool({
   description: "Read this computer's RAM, CPU core count and uptime.",
   parameters: z.object({}),
   timeoutMs: 5000,
-  execute: async () => ({ totalGB: os.totalmem() / 2 ** 30, freeGB: os.freemem() / 2 ** 30, cpus: os.cpus().length, uptimeSeconds: os.uptime() }),
+  execute: async () => ({
+    totalGB: os.totalmem() / 2 ** 30,
+    freeGB: os.freemem() / 2 ** 30,
+    cpus: os.cpus().length,
+    uptimeSeconds: os.uptime(),
+  }),
 });
 
 const session = createSession("main", new FileSessionStore(process.argv[2]), { maxMessages: 40 });
 let abort: AbortController | undefined;
+
+function send(event: object) {
+  port.postMessage(event);
+}
+
+function emitSystemMetrics() {
+  const total = os.totalmem();
+  const free = os.freemem();
+  const used = total - free;
+  const cpus = os.cpus();
+  let idle = 0;
+  let totalCpu = 0;
+  for (const cpu of cpus) {
+    for (const type in cpu.times) {
+      totalCpu += cpu.times[type as keyof typeof cpu.times];
+    }
+    idle += cpu.times.idle;
+  }
+  const cpuPercent = totalCpu > 0 ? ((totalCpu - idle) / totalCpu) * 100 : 0;
+
+  send({
+    type: "system-metrics",
+    metrics: {
+      cpuPercent,
+      ramUsedGB: used / 2 ** 30,
+      ramTotalGB: total / 2 ** 30,
+      networkUpKBps: 0,
+      networkDownKBps: 0,
+    },
+  });
+}
+
+setInterval(emitSystemMetrics, 5000);
+emitSystemMetrics();
 
 port.on("message", async ({ data }) => {
   if (data.type === "stop") return abort?.abort();
@@ -28,17 +78,39 @@ port.on("message", async ({ data }) => {
   try {
     if (!model || !providers[name]) throw new Error("Set JARVIS_PROVIDER and JARVIS_MODEL, then restart.");
     const client = createClient({ provider: providers[name]() });
-    const agent = defineAgent({ name: "JARVIS", model, tools: [systemInfo],
-      instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it." });
-    for await (const event of runAgentStream(client, agent, data.text, { session, signal: abort.signal }))
-    {
+    const agent = defineAgent({
+      name: "JARVIS",
+      model,
+      tools: [systemInfo],
+      instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it.",
+    });
+    for await (const event of runAgentStream(client, agent, data.text, { session, signal: abort.signal })) {
       failed ||= event.type === "run-failed";
-      port.postMessage(event);
+      switch (event.type) {
+        case "text-delta":
+          send({ type: "text-delta", textDelta: event.textDelta });
+          break;
+        case "tool-started":
+          send({ type: "tool-started", toolName: event.toolName, toolCallId: String(Date.now()) });
+          break;
+        case "tool-completed":
+          send({ type: "tool-completed", toolName: event.toolName, toolCallId: String(Date.now()), isError: event.isError, result: event.result });
+          break;
+        case "run-failed":
+          send({ type: "run-failed", error: event.error });
+          break;
+        case "run-completed":
+          send({ type: "idle" });
+          break;
+        default:
+          break;
+      }
     }
+    if (!failed) send({ type: "idle" });
   } catch (e) {
-    if (!failed) port.postMessage({ type: "run-failed", error: e instanceof Error ? e.message : String(e) });
+    if (!failed) send({ type: "run-failed", error: e instanceof Error ? e.message : String(e) });
   } finally {
     abort = undefined;
-    port.postMessage({ type: "idle" });
+    if (!failed) send({ type: "idle" });
   }
 });
