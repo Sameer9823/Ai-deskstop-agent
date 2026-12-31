@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { X, Save, Loader2, Settings as SettingsIcon } from "lucide-react";
+import { X, Save, Loader2, Settings as SettingsIcon, Key, Trash2, Eye, EyeOff } from "lucide-react";
 import {
   Button,
   Input,
@@ -27,19 +27,81 @@ interface SettingsDialogProps {
 export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoading }: SettingsDialogProps) {
   const [settings, setSettings] = useState<SettingsType>(currentSettings);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [keyStatus, setKeyStatus] = useState<{ hasKey: boolean; loading: boolean }>({ hasKey: false, loading: true });
+  const [keyError, setKeyError] = useState<string | null>(null);
 
   useEffect(() => {
     setSettings(currentSettings);
     setTestResult(null);
+    setApiKey("");
+    setKeyError(null);
+    checkKeyStatus(currentSettings.provider);
   }, [currentSettings, isOpen]);
+
+  const checkKeyStatus = async (provider: Provider) => {
+    setKeyStatus({ hasKey: false, loading: true });
+    try {
+      const result = await window.jarvis.settings.getApiKey(provider);
+      if (result.success) {
+        setKeyStatus({ hasKey: !!result.hasKey, loading: false });
+      } else {
+        setKeyStatus({ hasKey: false, loading: false });
+        setKeyError(result.error || "Failed to check key status");
+      }
+    } catch {
+      setKeyStatus({ hasKey: false, loading: false });
+      setKeyError("Failed to check key status");
+    }
+  };
 
   const handleProviderChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const provider = e.target.value as Provider;
     setSettings((prev) => ({ ...prev, provider, model: PROVIDER_MODELS[provider][0] || "" }));
+    setApiKey("");
+    setKeyError(null);
+    checkKeyStatus(provider);
   };
 
   const handleModelChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setSettings((prev) => ({ ...prev, model: e.target.value }));
+  };
+
+  const handleSetApiKey = async () => {
+    if (!apiKey.trim()) {
+      setKeyError("Please enter an API key");
+      return;
+    }
+    setKeyError(null);
+    try {
+      const result = await window.jarvis.settings.setApiKey(settings.provider, apiKey.trim());
+      if (result.success) {
+        setApiKey("");
+        setKeyStatus({ hasKey: true, loading: false });
+        setKeyError(null);
+        setTestResult({ success: true, message: "API key saved successfully" });
+      } else {
+        setKeyError(result.error || "Failed to save key");
+      }
+    } catch {
+      setKeyError("Failed to save key");
+    }
+  };
+
+  const handleDeleteApiKey = async () => {
+    if (!confirm("Delete the API key for this provider?")) return;
+    try {
+      const result = await window.jarvis.settings.deleteApiKey(settings.provider);
+      if (result.success) {
+        setKeyStatus({ hasKey: false, loading: false });
+        setTestResult({ success: true, message: "API key deleted" });
+      } else {
+        setKeyError(result.error || "Failed to delete key");
+      }
+    } catch {
+      setKeyError("Failed to delete key");
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -53,6 +115,10 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
   const handleTestConnection = async () => {
     if (!settings.model) {
       setTestResult({ success: false, message: "Please select a model first" });
+      return;
+    }
+    if (!keyStatus.hasKey) {
+      setTestResult({ success: false, message: "Please set an API key first" });
       return;
     }
     setTestResult({ success: true, message: "Connection test would run with saved API key" });
@@ -113,15 +179,59 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
             <Separator />
 
             <div className="space-y-2">
-              <Label className="flex items-center gap-2">
-                <Badge variant="outline" className="text-xs">API Keys</Badge>
-                <span>Managed securely in system keychain</span>
-              </Label>
+              <div className="flex items-center justify-between">
+                <Label className="flex items-center gap-2 mb-0">
+                  <Key className="h-4 w-4" />
+                  <span>API Key for {settings.provider.charAt(0).toUpperCase() + settings.provider.slice(1)}</span>
+                </Label>
+                {keyStatus.hasKey && (
+                  <Badge variant={keyStatus.loading ? "default" : "success"} className="text-xs">
+                    {keyStatus.loading ? "Checking…" : "Configured"}
+                  </Badge>
+                )}
+              </div>
+              {keyError && <p className="text-xs text-red-400">{keyError}</p>}
+              <div className="flex gap-2">
+                <Input
+                  type={showApiKey ? "text" : "password"}
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={keyStatus.hasKey ? "Enter new key to replace" : "Enter API key"}
+                  disabled={isLoading}
+                  className="flex-1"
+                  autoComplete="off"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setShowApiKey(!showApiKey)}
+                  aria-label={showApiKey ? "Hide key" : "Show key"}
+                >
+                  {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </Button>
+              </div>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={handleSetApiKey} disabled={isLoading || !apiKey.trim() || keyStatus.loading}>
+                  {keyStatus.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Key className="h-4 w-4 mr-1" />}
+                  {keyStatus.hasKey ? "Update Key" : "Save Key"}
+                </Button>
+                {keyStatus.hasKey && (
+                  <Button type="button" variant="destructive" size="sm" onClick={handleDeleteApiKey} disabled={isLoading || keyStatus.loading}>
+                    <Trash2 className="h-4 w-4 mr-1" />
+                    Delete
+                  </Button>
+                )}
+              </div>
               <p className="text-xs text-cyan-600">
-                API keys are encrypted and stored in Windows Credential Manager. 
-                The renderer never sees them. Set keys via the system dialog when prompted.
+                Keys are encrypted and stored in Windows Credential Manager. The renderer never sees them.
               </p>
-              <Button type="button" variant="outline" size="sm" onClick={handleTestConnection} disabled={isLoading || !settings.model}>
+            </div>
+
+            <Separator />
+
+            <div className="space-y-2">
+              <Button type="button" variant="outline" size="sm" onClick={handleTestConnection} disabled={isLoading || !settings.model || !keyStatus.hasKey}>
                 {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
                 Test Connection
               </Button>

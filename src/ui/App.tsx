@@ -50,7 +50,23 @@ import type { OrbState, RuntimeStatus, Message, ToolActivity, AgentState, System
 import type { Settings } from "@/shared/settings";
 import { DEFAULT_SETTINGS } from "@/shared/settings";
 
-declare global { interface Window { jarvis: { ask(t: string): void; stop(): void; onEvent(cb: (e: Event) => void): () => void } } }
+type Provider = "openai" | "anthropic" | "google" | "groq" | "ollama";
+
+declare global {
+  interface Window {
+    jarvis: {
+      ask: (t: string) => void;
+      stop: () => void;
+      onEvent: (cb: (e: Event) => void) => () => void;
+      settings: {
+        getApiKey: (provider: Provider) => Promise<{ success: boolean; hasKey?: boolean; error?: string }>;
+        setApiKey: (provider: Provider, key: string) => Promise<{ success: boolean; error?: string }>;
+        deleteApiKey: (provider: Provider) => Promise<{ success: boolean; error?: string }>;
+        getConfig: () => Promise<{ success: boolean; config?: Record<Provider, { hasKey: boolean }>; error?: string }>;
+      };
+    };
+  }
+}
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, comingSoon: false },
