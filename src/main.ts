@@ -99,19 +99,38 @@ app.whenReady().then(() => {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
 
-  const start = () => {
-    const p = utilityProcess.fork(path.join(here, "runtime.js"), [path.join(app.getPath("userData"), "sessions")], { env: { ...process.env } });
+  let currentSettings = { provider: "openai" as Provider, model: "" };
+
+  async function getRuntimeArgs() {
+    const provider = currentSettings.provider;
+    const model = currentSettings.model;
+    const apiKey = await getApiKeyForRuntime(provider);
+    return { provider, model, apiKey };
+  }
+
+  const start = async () => {
+    const { provider, model, apiKey } = await getRuntimeArgs();
+    const args = [
+      path.join(app.getPath("userData"), "sessions"),
+      provider,
+      model,
+      apiKey || "",
+    ];
+    const p = utilityProcess.fork(path.join(here, "runtime.js"), args, { env: { ...process.env } });
     p.on("message", (m) => { if (!win.isDestroyed()) win.webContents.send("event", m); });
     p.on("exit", () => {
       if (win.isDestroyed()) return;
       win.webContents.send("event", { type: "run-failed", error: "Runtime stopped; restarting." });
       win.webContents.send("event", { type: "idle" });
       win.webContents.send("event", { type: "runtime-status", status: "connecting" });
-      setTimeout(() => { runtime = start(); }, 2000);
+      setTimeout(() => { start(); }, 2000);
     });
     return p;
   };
-  let runtime = start();
+  let runtimePromise = start();
+  async function getRuntime() {
+    return runtimePromise;
+  }
 
   ipcMain.handle("settings:get-api-key", async (_e, provider: unknown) => {
     if (typeof provider !== "string" || !validateProvider(provider)) return { success: false, error: "Invalid provider" };
@@ -147,6 +166,15 @@ app.whenReady().then(() => {
       config[provider] = { hasKey: !!key };
     }
     return { success: true, config };
+  });
+
+  ipcMain.handle("settings:update", async (_e, settings: unknown) => {
+    if (typeof settings !== "object" || settings === null) return { success: false, error: "Invalid settings" };
+    const { provider, model } = settings as { provider?: string; model?: string };
+    if (provider !== undefined && validateProvider(provider)) currentSettings.provider = provider;
+    if (model !== undefined && typeof model === "string") currentSettings.model = model;
+    runtimePromise = start();
+    return { success: true };
   });
 
   ipcMain.handle("conversations:list", async () => {
@@ -258,10 +286,16 @@ app.whenReady().then(() => {
     }
   });
 
-  ipcMain.on("ask", (_e, text: unknown) => {
-    if (typeof text === "string" && text.trim() && text.length <= 8000) runtime.postMessage({ type: "ask", text });
+  ipcMain.on("ask", async (_e, text: unknown) => {
+    if (typeof text === "string" && text.trim() && text.length <= 8000) {
+      const rt = await getRuntime();
+      rt.postMessage({ type: "ask", text });
+    }
   });
-  ipcMain.on("stop", () => runtime.postMessage({ type: "stop" }));
+  ipcMain.on("stop", async () => {
+    const rt = await getRuntime();
+    rt.postMessage({ type: "stop" });
+  });
   win.loadFile(path.join(here, "../dist/index.html"));
 });
 app.on("window-all-closed", () => app.quit());

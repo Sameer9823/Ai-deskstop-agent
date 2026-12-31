@@ -16,8 +16,10 @@ import {
 } from "samai-sdk";
 
 const providers = { openai, anthropic, google, groq, ollama };
-const name = (process.env.JARVIS_PROVIDER ?? "openai") as keyof typeof providers;
-const model = process.env.JARVIS_MODEL;
+const sessionsDir = process.argv[2];
+const providerName = process.argv[3] as keyof typeof providers;
+const model = process.argv[4];
+const apiKey = process.argv[5] || undefined;
 const port = process.parentPort;
 
 const systemInfo = defineTool({
@@ -33,7 +35,7 @@ const systemInfo = defineTool({
   }),
 });
 
-const session = createSession("main", new FileSessionStore(process.argv[2]), { maxMessages: 40 });
+const session = createSession("main", new FileSessionStore(sessionsDir), { maxMessages: 40 });
 let abort: AbortController | undefined;
 
 function send(event: object) {
@@ -93,8 +95,9 @@ port.on("message", async ({ data }) => {
   let failed = false;
   let idleSent = false;
   try {
-    if (!model || !providers[name]) throw new Error("Set JARVIS_PROVIDER and JARVIS_MODEL, then restart.");
-    const client = createClient({ provider: providers[name]() });
+    if (!model || !providers[providerName]) throw new Error("Provider or model not configured.");
+    const providerFn = providers[providerName];
+    const client = createClient({ provider: providerFn({ apiKey }) });
     const agent = defineAgent({
       name: "JARVIS",
       model,

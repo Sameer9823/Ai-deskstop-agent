@@ -20,14 +20,15 @@ async function testMissingModel() {
   };
 
   const origParentPort = process.parentPort;
-  const origArgv2 = process.argv[2];
+  const origArgv = [...process.argv];
 
   testDir = path.join(TMP_DIR, "missing-model-" + Date.now());
   fs.mkdirSync(testDir, { recursive: true });
   process.parentPort = mockParentPort;
-  process.argv[2] = testDir;
-  process.env.JARVIS_PROVIDER = "openai";
-  delete process.env.JARVIS_MODEL;
+  process.argv[2] = testDir;  // sessions dir
+  process.argv[3] = "openai"; // provider
+  process.argv[4] = "";       // model (empty = missing)
+  process.argv[5] = "";       // apiKey
 
   try {
     await import("./dist-electron/runtime.js");
@@ -38,13 +39,13 @@ async function testMissingModel() {
 
     const err = sent.find(e => e.type === "run-failed");
     assert.ok(err, "Expected run-failed event");
-    assert.match(err.error, /JARVIS_MODEL/, "Error should mention JARVIS_MODEL");
+    assert.match(err.error, /Provider or model not configured/, "Error should mention provider/model not configured");
     const idle = sent.find(e => e.type === "idle");
     assert.ok(idle, "Expected idle event");
     console.log("Test 1 passed: Missing model error");
   } finally {
     process.parentPort = origParentPort;
-    process.argv[2] = origArgv2;
+    process.argv = origArgv;
     if (testDir) fs.rmSync(testDir, { recursive: true, force: true });
   }
 }

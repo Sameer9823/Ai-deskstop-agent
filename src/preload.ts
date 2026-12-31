@@ -81,6 +81,7 @@ contextBridge.exposeInMainWorld("jarvis", {
     setApiKey: (provider: Provider, key: string) => ipcRenderer.invoke("settings:set-api-key", provider, key) as Promise<ApiKeyResult>,
     deleteApiKey: (provider: Provider) => ipcRenderer.invoke("settings:delete-api-key", provider) as Promise<ApiKeyResult>,
     getConfig: () => ipcRenderer.invoke("settings:get-config") as Promise<ConfigResult>,
+    update: (settings: { provider?: string; model?: string }) => ipcRenderer.invoke("settings:update", settings) as Promise<ApiKeyResult>,
   },
   conversations: {
     list: () => ipcRenderer.invoke("conversations:list") as Promise<ListResult>,
