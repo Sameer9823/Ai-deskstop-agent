@@ -104,11 +104,16 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const result = SettingsSchema.safeParse(settings);
     if (result.success) {
       onSave(result.data);
+      try {
+        await window.jarvis.settings.update(result.data);
+      } catch (err) {
+        setKeyError(err instanceof Error ? err.message : "Failed to update settings");
+      }
     }
   };
 

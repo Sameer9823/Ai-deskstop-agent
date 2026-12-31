@@ -80,6 +80,7 @@ declare global {
         setApiKey: (provider: Provider, key: string) => Promise<{ success: boolean; error?: string }>;
         deleteApiKey: (provider: Provider) => Promise<{ success: boolean; error?: string }>;
         getConfig: () => Promise<{ success: boolean; config?: Record<Provider, { hasKey: boolean }>; error?: string }>;
+        update: (settings: { provider?: string; model?: string }) => Promise<{ success: boolean; error?: string }>;
       };
       conversations: {
         list: () => Promise<{ success: boolean; conversations?: ConversationMetadata[]; error?: string }>;
