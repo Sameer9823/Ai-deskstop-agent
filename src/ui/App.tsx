@@ -3,7 +3,6 @@ import { createRoot } from "react-dom/client";
 import { MotionConfig, motion, AnimatePresence } from "framer-motion";
 import {
   Send,
-  Mic,
   MicOff,
   Cpu,
   HardDrive,
@@ -118,11 +117,9 @@ function Sidebar({ activeTab, onTabChange }: { activeTab: string; onTabChange: (
   );
 }
 
-function TopBar({ runtimeStatus, systemMetrics, microphoneActive, onMicToggle }: {
+function TopBar({ runtimeStatus, systemMetrics }: {
   runtimeStatus: RuntimeStatus;
   systemMetrics: SystemMetrics | null;
-  microphoneActive: boolean;
-  onMicToggle: () => void;
 }) {
   const [time, setTime] = useState(() => formatTime());
 
@@ -172,12 +169,11 @@ function TopBar({ runtimeStatus, systemMetrics, microphoneActive, onMicToggle }:
         <Button
           variant="ghost"
           size="icon"
-          onClick={onMicToggle}
-          aria-label={microphoneActive ? "Disable microphone" : "Enable microphone"}
-          aria-pressed={microphoneActive}
-          className={cn(microphoneActive && "text-red-400 hover:bg-red-900/30")}
+          disabled
+          aria-label="Microphone (Coming later)"
+          title="Coming later"
         >
-          {microphoneActive ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
+          <MicOff className="h-5 w-5 text-cyan-600" />
         </Button>
         <Badge variant={runtimeStatus === "connected" ? "success" : runtimeStatus === "error" ? "destructive" : "outline"}>
           {runtimeStatus}
@@ -411,7 +407,6 @@ function App() {
   const [systemMetrics, setSystemMetrics] = useState<SystemMetrics | null>(null);
   const [inputValue, setInputValue] = useState("");
   const [activeTab, setActiveTab] = useState("dashboard");
-  const [microphoneActive, setMicrophoneActive] = useState(false);
   
   const agentState: AgentState = {
     currentAgent: "JARVIS Orchestrator",
@@ -494,10 +489,6 @@ function App() {
     setInputValue(value);
   };
 
-  const toggleMic = () => {
-    setMicrophoneActive((prev) => !prev);
-  };
-
   return (
     <MotionConfig reducedMotion="user">
       <div className="grid h-screen w-screen grid-cols-[16rem_1fr_20rem] grid-rows-[3.5rem_1fr] bg-[#030817] text-cyan-100">
@@ -505,8 +496,6 @@ function App() {
         <TopBar
           runtimeStatus={runtimeStatus}
           systemMetrics={systemMetrics}
-          microphoneActive={microphoneActive}
-          onMicToggle={toggleMic}
         />
         <ChatArea
           messages={messages}
