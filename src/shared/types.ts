@@ -1,4 +1,4 @@
-export type OrbState = "idle" | "processing" | "executing" | "error";
+export type OrbState = "idle" | "processing" | "executing" | "error" | "speaking";
 
 export type RuntimeStatus = "connected" | "connecting" | "disconnected" | "error";
 

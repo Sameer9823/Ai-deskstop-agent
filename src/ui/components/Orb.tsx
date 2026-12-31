@@ -3,7 +3,7 @@ import { motion, type HTMLMotionProps } from "framer-motion";
 import { cn } from "@/shared/utils";
 
 interface OrbProps extends Omit<HTMLMotionProps<"div">, "animate" | "transition"> {
-  state: "idle" | "processing" | "executing" | "error";
+  state: "idle" | "processing" | "executing" | "error" | "speaking";
   size?: number;
   className?: string;
 }
@@ -33,6 +33,12 @@ const stateVariants = {
     borderColor: "rgba(239, 68, 68, 0.6)",
     boxShadow: "0 0 40px rgba(239, 68, 68, 0.4), 0 0 80px rgba(239, 68, 68, 0.2)",
   },
+  speaking: {
+    scale: [1, 1.06, 1],
+    opacity: [0.8, 1, 0.8],
+    borderColor: "rgba(34, 197, 94, 0.6)",
+    boxShadow: "0 0 40px rgba(34, 197, 94, 0.4), 0 0 80px rgba(34, 197, 94, 0.2)",
+  },
 };
 
 const stateTransitions = {
@@ -40,6 +46,7 @@ const stateTransitions = {
   processing: { duration: 1.2, repeat: Infinity, ease: "easeInOut" },
   executing: { duration: 0.8, repeat: Infinity, ease: "easeInOut" },
   error: { duration: 0.6, repeat: Infinity, ease: "easeInOut" },
+  speaking: { duration: 1.0, repeat: Infinity, ease: "easeInOut" },
 };
 
 export function Orb({ state, size = 144, className, style, ...props }: OrbProps) {

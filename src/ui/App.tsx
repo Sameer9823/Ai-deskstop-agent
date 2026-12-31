@@ -45,7 +45,7 @@ import {
   SettingsDialog,
   ConversationsPanel,
 } from "./components";
-import "../ui.css";
+import { useVoice } from "./useVoice";
 import { cn, formatTime, generateId } from "@/shared/utils";
 import type { OrbState, RuntimeStatus, Message, ToolActivity, AgentState, SystemMetrics, Event } from "@/shared/types";
 import type { Settings } from "@/shared/settings";
@@ -83,7 +83,11 @@ declare global {
         update: (settings: { provider?: string; model?: string }) => Promise<{ success: boolean; error?: string }>;
         get: () => Promise<{ success: boolean; settings: { provider: Provider; model: string } }>;
       };
-      conversations: {
+      voice: {
+      transcribe: (audioBase64: string, filename?: string) => Promise<{ success: boolean; text?: string; error?: string }>;
+      speak: (text: string) => Promise<{ success: boolean; audioBase64?: string; contentType?: string; error?: string }>;
+    };
+    conversations: {
         list: () => Promise<{ success: boolean; conversations?: ConversationMetadata[]; error?: string }>;
         create: (title: string) => Promise<{ success: boolean; conversation?: ConversationMetadata; error?: string }>;
         get: (sessionId: string) => Promise<{ success: boolean; conversation?: Conversation; error?: string }>;
@@ -276,7 +280,7 @@ function MessageBubble({ message }: { message: Message }) {
   );
 }
 
-function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, onInputChange }: {
+function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, onInputChange, onMic, recording }: {
   messages: Message[];
   orbState: OrbState;
   onSend: (text: string) => void;
@@ -284,6 +288,8 @@ function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, on
   disabled: boolean;
   inputValue: string;
   onInputChange: (value: string) => void;
+  onMic: () => void;
+  recording: boolean;
 }) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
@@ -346,6 +352,9 @@ function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, on
             rows={3}
             className="flex-1 min-h-[60px] max-h-[160px]"
           />
+          <Button type="button" variant={recording ? "destructive" : "outline"} onClick={onMic} className="shrink-0">
+            {recording ? "Stop" : "Mic"}
+          </Button>
           {disabled ? (
             <Button type="button" variant="destructive" onClick={onStop} disabled={orbState === "idle"} className="shrink-0">
               <X className="h-4 w-4 mr-1" />
@@ -474,6 +483,10 @@ function App() {
 const idleResolverRef = useRef<(() => void) | null>(null);
   const [conversationLoaded, setConversationLoaded] = useState<string | null>(null);
   
+  const { recording, startRecording, stopRecording } = useVoice();
+  const voiceInitiatedRef = useRef(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
   const agentState: AgentState = {
     currentAgent: "JARVIS Orchestrator",
     currentTask: orbState === "idle" ? "Awaiting command…" : orbState === "processing" ? "Processing request…" : "Executing tools…",
@@ -527,6 +540,21 @@ const idleResolverRef = useRef<(() => void) | null>(null);
           setOrbState("idle");
           setRuntimeStatus("connected");
           if (idleResolverRef.current) { idleResolverRef.current(); idleResolverRef.current = null; }
+          if (voiceInitiatedRef.current) {
+            voiceInitiatedRef.current = false;
+            const last = messages[messages.length - 1];
+            if (last?.role === "assistant") {
+              window.jarvis.voice.speak(last.content).then((r: any) => {
+                if (r?.success && r.audioBase64) {
+                  const audio = new Audio(`data:${r.contentType || "audio/mp3"};base64,${r.audioBase64}`);
+                  audioRef.current = audio;
+                  setOrbState("speaking");
+                  audio.onended = () => { setOrbState("idle"); audioRef.current = null; };
+                  audio.play().catch(() => { setOrbState("idle"); });
+                }
+              }).catch(() => {});
+            }
+          }
           break;
         }
         case "system-metrics": {
@@ -568,10 +596,31 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   const stop = () => {
     window.jarvis.stop();
     setOrbState("idle");
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
   };
 
   const handleInputChange = (value: string) => {
     setInputValue(value);
+  };
+
+  const handleMic = async () => {
+    if (recording) { stopRecording(); if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; } return; }
+    const consent = localStorage.getItem("jarvis-mic-consent");
+    if (!consent) {
+      const ok = window.confirm("Audio will be sent to OpenAI for transcription. Continue?");
+      if (!ok) return;
+      localStorage.setItem("jarvis-mic-consent", "1");
+    }
+    try {
+      const base64 = await startRecording();
+      if (!base64) return;
+      const res = await window.jarvis.voice.transcribe(base64, "audio.webm");
+      if (!res.success || !res.text) { setMessages((p) => [...p, { id: generateId(), role: "error", content: res.error || "Transcription failed", timestamp: Date.now() }]); return; }
+      voiceInitiatedRef.current = true;
+      send(res.text);
+    } catch (e: any) {
+      setMessages((p) => [...p, { id: generateId(), role: "error", content: e?.message || "Mic error", timestamp: Date.now() }]);
+    }
   };
 
   const handleSaveSettings = async (newSettings: Settings) => {
@@ -595,6 +644,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
       stop();
       await new Promise<void>((resolve) => { idleResolverRef.current = resolve; });
     }
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
     setActiveConversationId(id || null);
     if (id && id !== conversationLoaded) {
       // Load conversation messages
@@ -645,6 +695,8 @@ const idleResolverRef = useRef<(() => void) | null>(null);
           disabled={busy}
           inputValue={inputValue}
           onInputChange={handleInputChange}
+          onMic={handleMic}
+          recording={recording}
         />
         <RightPanel agentState={agentState} toolActivity={toolActivity} messages={messages} />
         <SettingsDialog
