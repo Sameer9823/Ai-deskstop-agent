@@ -281,7 +281,7 @@ function MessageBubble({ message }: { message: Message }) {
   );
 }
 
-function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, onInputChange, onMic, recording }: {
+function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, onInputChange, onMic, recording, transcribing }: {
   messages: Message[];
   orbState: OrbState;
   onSend: (text: string) => void;
@@ -291,6 +291,7 @@ function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, on
   onInputChange: (value: string) => void;
   onMic: () => void;
   recording: boolean;
+  transcribing: boolean;
 }) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
@@ -318,7 +319,10 @@ function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, on
         <div className="text-center">
           <p className="text-sm font-medium text-cyan-300 capitalize">{orbState}</p>
           <p className="text-xs text-cyan-600">
-            {orbState === "idle" && "Ready for commands"}
+            {orbState === "idle" && !recording && !transcribing && "Ready for commands"}
+            {recording && "Listening…"}
+            {transcribing && "Transcribing…"}
+            {orbState === "speaking" && "Speaking…"}
             {orbState === "processing" && "Thinking…"}
             {orbState === "executing" && "Running tools…"}
             {orbState === "error" && "An error occurred"}
@@ -620,18 +624,23 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   };
 
   const handleMic = async () => {
-    if (transcribing || recording) return;
     if (recording) { stopRecording(); speakReqRef.current++; if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; } return; }
+    if (transcribing) return;
+    // If streaming/speaking, stop first
+    if (busy) {
+      stop();
+      await new Promise<void>((resolve) => { idleResolverRef.current = resolve; });
+    }
     const consent = localStorage.getItem("jarvis-mic-consent");
     if (!consent) {
       const ok = window.confirm("Audio will be sent to OpenAI for transcription. Continue?");
       if (!ok) return;
       localStorage.setItem("jarvis-mic-consent", "1");
     }
-    setTranscribing(true);
     try {
       const base64 = await startRecording();
       if (!base64) return;
+      setTranscribing(true);
       const res = await window.jarvis.voice.transcribe(base64, "audio.webm");
       if (!res.success || !res.text) { setMessages((p) => [...p, { id: generateId(), role: "error", content: res.error || "Transcription failed", timestamp: Date.now() }]); return; }
       voiceInitiatedRef.current = true;
@@ -719,6 +728,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
           onInputChange={handleInputChange}
           onMic={handleMic}
           recording={recording}
+          transcribing={transcribing}
         />
         <RightPanel agentState={agentState} toolActivity={toolActivity} messages={messages} />
         <SettingsDialog
