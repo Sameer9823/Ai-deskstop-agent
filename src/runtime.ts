@@ -16,8 +16,10 @@ import {
 } from "samai-sdk";
 
 const providers = { openai, anthropic, google, groq, ollama };
-const name = (process.env.JARVIS_PROVIDER ?? "openai") as keyof typeof providers;
-const model = process.env.JARVIS_MODEL;
+const sessionsDir = process.argv[2];
+const providerName = process.argv[3] as keyof typeof providers;
+const model = process.argv[4];
+const apiKey = process.argv[5] || undefined;
 const port = process.parentPort;
 
 const systemInfo = defineTool({
@@ -33,12 +35,16 @@ const systemInfo = defineTool({
   }),
 });
 
-const session = createSession("main", new FileSessionStore(process.argv[2]), { maxMessages: 40 });
+const session = createSession("main", new FileSessionStore(sessionsDir), { maxMessages: 40 });
 let abort: AbortController | undefined;
 
 function send(event: object) {
   port.postMessage(event);
 }
+
+let prevIdle = 0;
+let prevTotal = 0;
+let firstSample = true;
 
 function emitSystemMetrics() {
   const total = os.totalmem();
@@ -53,7 +59,16 @@ function emitSystemMetrics() {
     }
     idle += cpu.times.idle;
   }
-  const cpuPercent = totalCpu > 0 ? ((totalCpu - idle) / totalCpu) * 100 : 0;
+
+  let cpuPercent = 0;
+  if (!firstSample && totalCpu > prevTotal) {
+    const idleDelta = idle - prevIdle;
+    const totalDelta = totalCpu - prevTotal;
+    cpuPercent = ((totalDelta - idleDelta) / totalDelta) * 100;
+  }
+  firstSample = false;
+  prevIdle = idle;
+  prevTotal = totalCpu;
 
   send({
     type: "system-metrics",
@@ -70,14 +85,19 @@ function emitSystemMetrics() {
 setInterval(emitSystemMetrics, 5000);
 emitSystemMetrics();
 
+// Signal that runtime is ready
+send({ type: "runtime-status", status: "connected" });
+
 port.on("message", async ({ data }) => {
   if (data.type === "stop") return abort?.abort();
   if (abort) return;
   abort = new AbortController();
   let failed = false;
+  let idleSent = false;
   try {
-    if (!model || !providers[name]) throw new Error("Set JARVIS_PROVIDER and JARVIS_MODEL, then restart.");
-    const client = createClient({ provider: providers[name]() });
+    if (!model || !providers[providerName]) throw new Error("Provider or model not configured.");
+    const providerFn = providers[providerName];
+    const client = createClient({ provider: providerFn({ apiKey }) });
     const agent = defineAgent({
       name: "JARVIS",
       model,
@@ -98,19 +118,32 @@ port.on("message", async ({ data }) => {
           break;
         case "run-failed":
           send({ type: "run-failed", error: event.error });
+          if (!idleSent) {
+            send({ type: "idle" });
+            idleSent = true;
+          }
           break;
         case "run-completed":
-          send({ type: "idle" });
+          if (!idleSent) {
+            send({ type: "idle" });
+            idleSent = true;
+          }
           break;
         default:
           break;
       }
     }
-    if (!failed) send({ type: "idle" });
+    if (!failed && !idleSent) {
+      send({ type: "idle" });
+      idleSent = true;
+    }
   } catch (e) {
     if (!failed) send({ type: "run-failed", error: e instanceof Error ? e.message : String(e) });
   } finally {
     abort = undefined;
-    if (!failed) send({ type: "idle" });
+    if (!failed && !idleSent) {
+      send({ type: "idle" });
+      idleSent = true;
+    }
   }
 });

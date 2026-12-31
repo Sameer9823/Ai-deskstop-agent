@@ -3,14 +3,12 @@ import { createRoot } from "react-dom/client";
 import { MotionConfig, motion, AnimatePresence } from "framer-motion";
 import {
   Send,
-  Mic,
   MicOff,
   Cpu,
   HardDrive,
-  Wifi,
   Activity,
   Shield,
-  Settings,
+  Settings as SettingsIcon,
   Home,
   MessageSquare,
   LayoutDashboard,
@@ -34,6 +32,7 @@ import {
   Orb,
   Button,
   Input,
+  Textarea,
   Card,
   CardContent,
   CardHeader,
@@ -43,18 +42,65 @@ import {
   Badge,
   Avatar,
   AvatarFallback,
+  SettingsDialog,
+  ConversationsPanel,
 } from "./components";
+import "../ui.css";
 import { cn, formatTime, generateId } from "@/shared/utils";
 import type { OrbState, RuntimeStatus, Message, ToolActivity, AgentState, SystemMetrics, Event } from "@/shared/types";
+import type { Settings } from "@/shared/settings";
+import { DEFAULT_SETTINGS } from "@/shared/settings";
+
+type Provider = "openai" | "anthropic" | "google" | "groq" | "ollama";
+
+interface ConversationMetadata {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messageCount: number;
+}
+
+interface Conversation {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: unknown[];
+}
+
+declare global {
+  interface Window {
+    jarvis: {
+      ask: (t: string) => void;
+      stop: () => void;
+      onEvent: (cb: (e: Event) => void) => () => void;
+      settings: {
+        getApiKey: (provider: Provider) => Promise<{ success: boolean; hasKey?: boolean; error?: string }>;
+        setApiKey: (provider: Provider, key: string) => Promise<{ success: boolean; error?: string }>;
+        deleteApiKey: (provider: Provider) => Promise<{ success: boolean; error?: string }>;
+        getConfig: () => Promise<{ success: boolean; config?: Record<Provider, { hasKey: boolean }>; error?: string }>;
+        update: (settings: { provider?: string; model?: string }) => Promise<{ success: boolean; error?: string }>;
+      };
+      conversations: {
+        list: () => Promise<{ success: boolean; conversations?: ConversationMetadata[]; error?: string }>;
+        create: (title: string) => Promise<{ success: boolean; conversation?: ConversationMetadata; error?: string }>;
+        get: (sessionId: string) => Promise<{ success: boolean; conversation?: Conversation; error?: string }>;
+        update: (sessionId: string, updates: { title?: string }) => Promise<{ success: boolean; conversation?: Conversation; error?: string }>;
+        delete: (sessionId: string) => Promise<{ success: boolean; error?: string }>;
+      };
+    };
+  }
+}
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, comingSoon: false },
-  { id: "chat", label: "Conversations", icon: MessageSquare, comingSoon: false },
+  { id: "conversations", label: "Conversations", icon: MessageSquare, comingSoon: false },
   { id: "agents", label: "Agents", icon: BrainCircuit, comingSoon: true },
   { id: "tools", label: "Tools", icon: Terminal, comingSoon: true },
   { id: "memory", label: "Memory", icon: Database, comingSoon: true },
   { id: "history", label: "History", icon: History, comingSoon: true },
-  { id: "settings", label: "Settings", icon: Settings, comingSoon: true },
+  { id: "settings", label: "Settings", icon: SettingsIcon, comingSoon: false },
 ];
 
 const SYSTEM_TOOLS = [
@@ -68,7 +114,7 @@ const SYSTEM_TOOLS = [
   { name: "terminal_exec", description: "Execute PowerShell commands", status: "coming" as const },
 ];
 
-function Sidebar({ activeTab, onTabChange }: { activeTab: string; onTabChange: (tab: string) => void }) {
+function Sidebar({ activeTab, onTabChange, onSettingsClick }: { activeTab: string; onTabChange: (tab: string) => void; onSettingsClick: () => void }) {
   return (
     <aside className="flex h-full flex-col border-r border-cyan-900 bg-white/3 backdrop-blur-sm">
       <div className="flex h-16 items-center justify-between border-b border-cyan-900 px-4">
@@ -84,22 +130,28 @@ function Sidebar({ activeTab, onTabChange }: { activeTab: string; onTabChange: (
           {NAV_ITEMS.map((item) => (
             <button
               key={item.id}
-              onClick={() => !item.comingSoon && onTabChange(item.id)}
-              disabled={item.comingSoon}
+              onClick={() => {
+                if (item.id === "settings") {
+                  onSettingsClick();
+                } else if (!item.comingSoon) {
+                  onTabChange(item.id);
+                }
+              }}
+              disabled={item.comingSoon && item.id !== "settings"}
               className={cn(
                 "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[#030817]",
                 activeTab === item.id
                   ? "bg-cyan-900/50 text-cyan-100"
-                  : item.comingSoon
+                  : item.comingSoon && item.id !== "settings"
                   ? "text-cyan-700/50 cursor-not-allowed hover:bg-transparent"
                   : "text-cyan-400 hover:text-cyan-100 hover:bg-cyan-900/30"
               )}
-              title={item.comingSoon ? "Coming later" : undefined}
+              title={item.comingSoon && item.id !== "settings" ? "Coming later" : undefined}
             >
               <item.icon className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span className="truncate">{item.label}</span>
-              {item.comingSoon && (
+              {item.comingSoon && item.id !== "settings" && (
                 <Badge variant="outline" className="ml-auto text-xs">Soon</Badge>
               )}
             </button>
@@ -116,11 +168,9 @@ function Sidebar({ activeTab, onTabChange }: { activeTab: string; onTabChange: (
   );
 }
 
-function TopBar({ runtimeStatus, systemMetrics, microphoneActive, onMicToggle }: {
+function TopBar({ runtimeStatus, systemMetrics }: {
   runtimeStatus: RuntimeStatus;
   systemMetrics: SystemMetrics | null;
-  microphoneActive: boolean;
-  onMicToggle: () => void;
 }) {
   const [time, setTime] = useState(() => formatTime());
 
@@ -150,7 +200,7 @@ function TopBar({ runtimeStatus, systemMetrics, microphoneActive, onMicToggle }:
         </div>
       </div>
 
-      <div className="flex flex-1 items-center justify-center gap-6">
+            <div className="flex flex-1 items-center justify-center gap-6">
         {systemMetrics && (
           <>
             <div className="flex items-center gap-2 text-xs text-cyan-500">
@@ -162,11 +212,6 @@ function TopBar({ runtimeStatus, systemMetrics, microphoneActive, onMicToggle }:
               <HardDrive className="h-3.5 w-3.5" />
               <span>{systemMetrics.ramUsedGB.toFixed(1)} / {systemMetrics.ramTotalGB.toFixed(0)} GB RAM</span>
             </div>
-            <Separator orientation="vertical" className="h-5" />
-            <div className="flex items-center gap-2 text-xs text-cyan-500">
-              <Wifi className="h-3.5 w-3.5" />
-              <span>↑{systemMetrics.networkUpKBps.toFixed(0)} ↓{systemMetrics.networkDownKBps.toFixed(0)} KB/s</span>
-            </div>
           </>
         )}
       </div>
@@ -175,12 +220,11 @@ function TopBar({ runtimeStatus, systemMetrics, microphoneActive, onMicToggle }:
         <Button
           variant="ghost"
           size="icon"
-          onClick={onMicToggle}
-          aria-label={microphoneActive ? "Disable microphone" : "Enable microphone"}
-          aria-pressed={microphoneActive}
-          className={cn(microphoneActive && "text-red-400 hover:bg-red-900/30")}
+          disabled
+          aria-label="Microphone (Coming later)"
+          title="Coming later"
         >
-          {microphoneActive ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
+          <MicOff className="h-5 w-5 text-cyan-600" />
         </Button>
         <Badge variant={runtimeStatus === "connected" ? "success" : runtimeStatus === "error" ? "destructive" : "outline"}>
           {runtimeStatus}
@@ -255,6 +299,7 @@ function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, on
     e.preventDefault();
     if (disabled || !inputValue.trim()) return;
     onSend(inputValue.trim());
+    onInputChange("");
   };
 
   return (
@@ -282,22 +327,30 @@ function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, on
       </ScrollArea>
 
       <form onSubmit={handleSubmit} className="border-t border-cyan-900 p-4">
-        <div className="flex gap-2">
-          <Input
+        <div className="flex gap-2 items-end">
+          <Textarea
             value={inputValue}
             onChange={(e) => onInputChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                handleSubmit(e as unknown as React.FormEvent);
+              }
+            }}
             placeholder={disabled ? (orbState === "processing" ? "JARVIS is thinking…" : "JARVIS is executing…") : "Ask JARVIS…"}
             disabled={disabled}
             maxLength={8000}
             aria-label="Command input"
+            rows={3}
+            className="flex-1 min-h-[60px] max-h-[160px]"
           />
           {disabled ? (
-            <Button type="button" variant="destructive" onClick={onStop} disabled={orbState === "idle"}>
+            <Button type="button" variant="destructive" onClick={onStop} disabled={orbState === "idle"} className="shrink-0">
               <X className="h-4 w-4 mr-1" />
               Stop
             </Button>
           ) : (
-            <Button type="submit" size="lg">
+            <Button type="submit" size="lg" className="shrink-0">
               <Send className="h-4 w-4" />
               <span className="hidden sm:inline">Send</span>
             </Button>
@@ -413,7 +466,9 @@ function App() {
   const [systemMetrics, setSystemMetrics] = useState<SystemMetrics | null>(null);
   const [inputValue, setInputValue] = useState("");
   const [activeTab, setActiveTab] = useState("dashboard");
-  const [microphoneActive, setMicrophoneActive] = useState(false);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [showSettings, setShowSettings] = useState(false);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   
   const agentState: AgentState = {
     currentAgent: "JARVIS Orchestrator",
@@ -496,19 +551,34 @@ function App() {
     setInputValue(value);
   };
 
-  const toggleMic = () => {
-    setMicrophoneActive((prev) => !prev);
+  const handleSaveSettings = (newSettings: Settings) => {
+    setSettings(newSettings);
+    setShowSettings(false);
+    // TODO: Send to main process to save
+    window.jarvis.ask(`[SYSTEM] Settings updated: ${newSettings.provider}/${newSettings.model}`);
+  };
+
+  const handleSelectConversation = (id: string) => {
+    setActiveConversationId(id || null);
+    // TODO: Load conversation messages
+  };
+
+  const handleNewConversation = () => {
+    // The ConversationsPanel handles creation
   };
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="grid h-screen w-screen grid-cols-[16rem_1fr_20rem] grid-rows-[3.5rem_1fr] bg-[#030817] text-cyan-100">
-        <Sidebar activeTab={activeTab} onTabChange={setActiveTab} />
+      <div className="grid h-screen w-screen grid-cols-[16rem_20rem_1fr_20rem] grid-rows-[3.5rem_1fr] bg-[#030817] text-cyan-100">
+        <Sidebar activeTab={activeTab} onTabChange={setActiveTab} onSettingsClick={() => setShowSettings(true)} />
+        <ConversationsPanel
+          activeConversationId={activeConversationId}
+          onSelectConversation={handleSelectConversation}
+          onNewConversation={handleNewConversation}
+        />
         <TopBar
           runtimeStatus={runtimeStatus}
           systemMetrics={systemMetrics}
-          microphoneActive={microphoneActive}
-          onMicToggle={toggleMic}
         />
         <ChatArea
           messages={messages}
@@ -520,6 +590,12 @@ function App() {
           onInputChange={handleInputChange}
         />
         <RightPanel agentState={agentState} toolActivity={toolActivity} messages={messages} />
+        <SettingsDialog
+          isOpen={showSettings}
+          onClose={() => setShowSettings(false)}
+          currentSettings={settings}
+          onSave={handleSaveSettings}
+        />
       </div>
     </MotionConfig>
   );
