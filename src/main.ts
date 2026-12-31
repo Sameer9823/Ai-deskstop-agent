@@ -187,9 +187,19 @@ app.whenReady().then(async () => {
         win.webContents.send("event", { type: "run-failed", error: "Runtime stopped; restarting." });
         win.webContents.send("event", { type: "idle" });
         win.webContents.send("event", { type: "runtime-status", status: "connecting" });
-        setTimeout(() => { startRuntime(++runtimeToken); }, 2000);
+        setTimeout(() => { launchRuntime(); }, 2000);
       }
     });
+    return p;
+  };
+
+  const launchRuntime = async () => {
+    const p = await startRuntime(++runtimeToken);
+    runtimeProcess = p;
+    const { provider } = await getRuntimeArgs();
+    const apiKey = await getApiKeyForRuntime(provider);
+    if (apiKey) p.postMessage({ type: "set-api-key", apiKey });
+    if (!win.isDestroyed()) win.webContents.send("event", { type: "runtime-status", status: "connected" });
     return p;
   };
 
@@ -203,16 +213,7 @@ app.whenReady().then(async () => {
     return env;
   }
 
-  runtimeProcess = await startRuntime(runtimeToken);
-  
-  // Send API key to initial runtime
-  (async () => {
-    const { provider } = await getRuntimeArgs();
-    const apiKey = await getApiKeyForRuntime(provider);
-    if (apiKey && runtimeProcess) {
-      runtimeProcess.postMessage({ type: "set-api-key", apiKey });
-    }
-  })();
+await launchRuntime();
 
   async function getRuntime() {
     if (!runtimeProcess) {
@@ -241,17 +242,7 @@ app.whenReady().then(async () => {
     }
     
     // Start new runtime with incremented token
-    runtimeProcess = await startRuntime(++runtimeToken);
-    
-    // Wait a tick to ensure the new process is ready
-    await new Promise(r => setTimeout(r, 100));
-    
-    // Send the API key to the new runtime
-    const { provider } = await getRuntimeArgs();
-    const apiKey = await getApiKeyForRuntime(provider);
-    if (apiKey) {
-      runtimeProcess!.postMessage({ type: "set-api-key", apiKey });
-    }
+    runtimeProcess = await launchRuntime();
     
     isRestarting = false;
     resolve();
