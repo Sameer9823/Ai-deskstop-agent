@@ -32,6 +32,7 @@ import {
   Orb,
   Button,
   Input,
+  Textarea,
   Card,
   CardContent,
   CardHeader,
@@ -276,22 +277,30 @@ function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, on
       </ScrollArea>
 
       <form onSubmit={handleSubmit} className="border-t border-cyan-900 p-4">
-        <div className="flex gap-2">
-          <Input
+        <div className="flex gap-2 items-end">
+          <Textarea
             value={inputValue}
             onChange={(e) => onInputChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                handleSubmit(e as unknown as React.FormEvent);
+              }
+            }}
             placeholder={disabled ? (orbState === "processing" ? "JARVIS is thinking…" : "JARVIS is executing…") : "Ask JARVIS…"}
             disabled={disabled}
             maxLength={8000}
             aria-label="Command input"
+            rows={3}
+            className="flex-1 min-h-[60px] max-h-[160px]"
           />
           {disabled ? (
-            <Button type="button" variant="destructive" onClick={onStop} disabled={orbState === "idle"}>
+            <Button type="button" variant="destructive" onClick={onStop} disabled={orbState === "idle"} className="shrink-0">
               <X className="h-4 w-4 mr-1" />
               Stop
             </Button>
           ) : (
-            <Button type="submit" size="lg">
+            <Button type="submit" size="lg" className="shrink-0">
               <Send className="h-4 w-4" />
               <span className="hidden sm:inline">Send</span>
             </Button>
