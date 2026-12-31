@@ -115,6 +115,10 @@ port.on("message", async ({ data }) => {
           break;
         case "run-failed":
           send({ type: "run-failed", error: event.error });
+          if (!idleSent) {
+            send({ type: "idle" });
+            idleSent = true;
+          }
           break;
         case "run-completed":
           if (!idleSent) {
