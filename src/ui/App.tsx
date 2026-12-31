@@ -8,7 +8,7 @@ import {
   HardDrive,
   Activity,
   Shield,
-  Settings,
+  Settings as SettingsIcon,
   Home,
   MessageSquare,
   LayoutDashboard,
@@ -42,21 +42,24 @@ import {
   Badge,
   Avatar,
   AvatarFallback,
+  SettingsDialog,
 } from "./components";
 import "../ui.css";
 import { cn, formatTime, generateId } from "@/shared/utils";
 import type { OrbState, RuntimeStatus, Message, ToolActivity, AgentState, SystemMetrics, Event } from "@/shared/types";
+import type { Settings } from "@/shared/settings";
+import { DEFAULT_SETTINGS } from "@/shared/settings";
 
 declare global { interface Window { jarvis: { ask(t: string): void; stop(): void; onEvent(cb: (e: Event) => void): () => void } } }
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, comingSoon: false },
-  { id: "chat", label: "Conversations", icon: MessageSquare, comingSoon: false },
+  { id: "chat", label: "Conversations", icon: MessageSquare, comingSoon: true },
   { id: "agents", label: "Agents", icon: BrainCircuit, comingSoon: true },
   { id: "tools", label: "Tools", icon: Terminal, comingSoon: true },
   { id: "memory", label: "Memory", icon: Database, comingSoon: true },
   { id: "history", label: "History", icon: History, comingSoon: true },
-  { id: "settings", label: "Settings", icon: Settings, comingSoon: true },
+  { id: "settings", label: "Settings", icon: SettingsIcon, comingSoon: false },
 ];
 
 const SYSTEM_TOOLS = [
@@ -70,7 +73,7 @@ const SYSTEM_TOOLS = [
   { name: "terminal_exec", description: "Execute PowerShell commands", status: "coming" as const },
 ];
 
-function Sidebar({ activeTab, onTabChange }: { activeTab: string; onTabChange: (tab: string) => void }) {
+function Sidebar({ activeTab, onTabChange, onSettingsClick }: { activeTab: string; onTabChange: (tab: string) => void; onSettingsClick: () => void }) {
   return (
     <aside className="flex h-full flex-col border-r border-cyan-900 bg-white/3 backdrop-blur-sm">
       <div className="flex h-16 items-center justify-between border-b border-cyan-900 px-4">
@@ -86,22 +89,28 @@ function Sidebar({ activeTab, onTabChange }: { activeTab: string; onTabChange: (
           {NAV_ITEMS.map((item) => (
             <button
               key={item.id}
-              onClick={() => !item.comingSoon && onTabChange(item.id)}
-              disabled={item.comingSoon}
+              onClick={() => {
+                if (item.id === "settings") {
+                  onSettingsClick();
+                } else if (!item.comingSoon) {
+                  onTabChange(item.id);
+                }
+              }}
+              disabled={item.comingSoon && item.id !== "settings"}
               className={cn(
                 "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[#030817]",
                 activeTab === item.id
                   ? "bg-cyan-900/50 text-cyan-100"
-                  : item.comingSoon
+                  : item.comingSoon && item.id !== "settings"
                   ? "text-cyan-700/50 cursor-not-allowed hover:bg-transparent"
                   : "text-cyan-400 hover:text-cyan-100 hover:bg-cyan-900/30"
               )}
-              title={item.comingSoon ? "Coming later" : undefined}
+              title={item.comingSoon && item.id !== "settings" ? "Coming later" : undefined}
             >
               <item.icon className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span className="truncate">{item.label}</span>
-              {item.comingSoon && (
+              {item.comingSoon && item.id !== "settings" && (
                 <Badge variant="outline" className="ml-auto text-xs">Soon</Badge>
               )}
             </button>
@@ -416,6 +425,8 @@ function App() {
   const [systemMetrics, setSystemMetrics] = useState<SystemMetrics | null>(null);
   const [inputValue, setInputValue] = useState("");
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [showSettings, setShowSettings] = useState(false);
   
   const agentState: AgentState = {
     currentAgent: "JARVIS Orchestrator",
@@ -498,10 +509,17 @@ function App() {
     setInputValue(value);
   };
 
+  const handleSaveSettings = (newSettings: Settings) => {
+    setSettings(newSettings);
+    setShowSettings(false);
+    // TODO: Send to main process to save
+    window.jarvis.ask(`[SYSTEM] Settings updated: ${newSettings.provider}/${newSettings.model}`);
+  };
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="grid h-screen w-screen grid-cols-[16rem_1fr_20rem] grid-rows-[3.5rem_1fr] bg-[#030817] text-cyan-100">
-        <Sidebar activeTab={activeTab} onTabChange={setActiveTab} />
+        <Sidebar activeTab={activeTab} onTabChange={setActiveTab} onSettingsClick={() => setShowSettings(true)} />
         <TopBar
           runtimeStatus={runtimeStatus}
           systemMetrics={systemMetrics}
@@ -516,6 +534,12 @@ function App() {
           onInputChange={handleInputChange}
         />
         <RightPanel agentState={agentState} toolActivity={toolActivity} messages={messages} />
+        <SettingsDialog
+          isOpen={showSettings}
+          onClose={() => setShowSettings(false)}
+          currentSettings={settings}
+          onSave={handleSaveSettings}
+        />
       </div>
     </MotionConfig>
   );
