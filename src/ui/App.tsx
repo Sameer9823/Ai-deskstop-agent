@@ -201,7 +201,21 @@ function TopBar({ runtimeStatus, systemMetrics }: {
         </div>
       </div>
 
-<div className="flex flex-1 items-center justify-center" />
+<div className="flex flex-1 items-center justify-center gap-6">
+        {systemMetrics && (
+          <>
+            <div className="flex items-center gap-2 text-xs text-cyan-500">
+              <Cpu className="h-3.5 w-3.5" />
+              <span>{systemMetrics.cpuPercent.toFixed(0)}% CPU</span>
+            </div>
+            <Separator orientation="vertical" className="h-5" />
+            <div className="flex items-center gap-2 text-xs text-cyan-500">
+              <HardDrive className="h-3.5 w-3.5" />
+              <span>{systemMetrics.ramUsedGB.toFixed(1)} / {systemMetrics.ramTotalGB.toFixed(0)} GB RAM</span>
+            </div>
+          </>
+        )}
+      </div>
 
 
       <div className="flex items-center gap-3">
@@ -457,6 +471,7 @@ function App() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+const idleResolverRef = useRef<(() => void) | null>(null);
   const [conversationLoaded, setConversationLoaded] = useState<string | null>(null);
   
   const agentState: AgentState = {
@@ -511,6 +526,7 @@ function App() {
         case "idle": {
           setOrbState("idle");
           setRuntimeStatus("connected");
+          if (idleResolverRef.current) { idleResolverRef.current(); idleResolverRef.current = null; }
           break;
         }
         case "system-metrics": {
@@ -576,19 +592,8 @@ function App() {
 
   const handleSelectConversation = async (id: string) => {
     if (busy) {
-      // Stop current run first and wait for idle
       stop();
-      // Wait for idle by polling runtime status
-      await new Promise<void>((resolve) => {
-        const checkIdle = () => {
-          if (!busy) {
-            resolve();
-          } else {
-            setTimeout(checkIdle, 50);
-          }
-        };
-        checkIdle();
-      });
+      await new Promise<void>((resolve) => { idleResolverRef.current = resolve; });
     }
     setActiveConversationId(id || null);
     if (id && id !== conversationLoaded) {

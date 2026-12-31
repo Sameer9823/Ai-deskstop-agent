@@ -62,7 +62,8 @@ let abort: AbortController | undefined;
 let currentConversationId: string | undefined;
 
 function send(event: RuntimeEvent) {
-  if (currentConversationId) {
+  const runEvents = new Set(["text-delta", "tool-started", "tool-completed", "run-failed", "idle"]);
+  if (runEvents.has(event.type) && currentConversationId) {
     event.conversationId = currentConversationId;
   }
   port.postMessage(event);
