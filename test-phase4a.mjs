@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { APPROVAL_TIMEOUT_MS, ALLOWED_APPS, checkAutomationEnabled, resolveRequest, timedOut, validateApp } from "./src/shared/permissions.ts";
 import { runOpenApp } from "./src/shared/openApp.ts";
 import { ApprovalManager } from "./src/shared/approvals.ts";
+import { ApprovalStore } from "./src/shared/approvalStore.ts";
 
 function makeSpawn() {
   const calls = [];
@@ -118,6 +119,21 @@ async function testReusedRespondIgnored() {
   console.log("PASS reused approval id ignored");
 }
 
+async function testStoreKeepsPendingUntilResult() {
+  const store = new ApprovalStore();
+  store.add("1", "open_application", { app: "notepad" });
+  assert.strictEqual(store.respond("1", "allow"), true);
+  // second response ignored
+  assert.strictEqual(store.respond("1", "deny"), false);
+  // result ties to own id and removes it
+  const p = store.recordResult("1");
+  assert.ok(p);
+  assert.strictEqual(store.get("1"), undefined);
+  // unknown id ignored
+  assert.strictEqual(store.respond("nope", "allow"), false);
+  console.log("PASS store keeps pending until result, ignores second response");
+}
+
 async function main() {
   await testDenySpawnsNothing();
   await testAllowSpawnsOnce();
@@ -129,6 +145,7 @@ async function main() {
   await testApprovalDisabledDeniesAll();
   await testApproveAllowsAndClosed();
   await testReusedRespondIgnored();
+  await testStoreKeepsPendingUntilResult();
   console.log("All phase 4a tests passed");
 }
 main().catch((e) => { console.error(e); process.exit(1); });

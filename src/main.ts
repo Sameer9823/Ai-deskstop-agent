@@ -30,7 +30,9 @@ function saveAutomationDisabled(disabled: boolean): void {
 
 let automationDisabled = loadAutomationDisabled();
 
-const pendingApprovals = new Map<string, { tool: string; args: unknown; createdAt: number }>();
+import { ApprovalStore } from "./shared/approvalStore";
+
+const pendingApprovals = new ApprovalStore();
 
 function recordAudit(id: string | undefined, tool: string, args: unknown, decision: string, result: string): void {
   appendAudit(id, tool, args, decision, result);
@@ -189,12 +191,43 @@ app.whenReady().then(async () => {
     const p = utilityProcess.fork(path.join(here, "runtime.js"), args, { env: getCleanEnv() });
     p.on("message", async (m) => {
       if (!win.isDestroyed()) win.webContents.send("event", m);
+      if (m && typeof m === "object" && m.type === "window-request" && m.id && m.action) {
+        try {
+          let data: Record<string, unknown>;
+          if (m.action === "list_windows") {
+            data = { success: true, windows: BrowserWindow.getAllWindows().map((w) => ({ id: w.id, title: w.getTitle(), isFocused: w.isFocused() })) };
+          } else if (m.action === "switch_window") {
+            const bw = BrowserWindow.getAllWindows().find((w) => String(w.id) === String(m.args?.handle));
+            if (!bw) {
+              data = { success: false, error: "Window not found" };
+            } else {
+              bw.show();
+              bw.focus();
+              bw.moveTop();
+              const ok = bw.isFocused();
+              data = { success: ok, result: ok ? "Window brought to front" : "Failed to bring to front", focused: ok };
+            }
+          } else if (m.action === "capture_screenshot") {
+            const { desktopCapturer } = await import("electron");
+            const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1920, height: 1080 } });
+            const src = sources[0];
+            const base64 = src?.thumbnail?.toPNG().toString("base64") ?? "";
+            data = { success: true, result: "Screenshot captured (will be sent to the AI provider on approval)", imageBase64: base64 };
+          } else {
+            data = { success: false, error: `Unknown window action: ${m.action}` };
+          }
+          p.postMessage({ type: "window-response", id: m.id, ...data });
+        } catch (err) {
+          p.postMessage({ type: "window-response", id: m.id, success: false, error: err instanceof Error ? err.message : "Unknown error" });
+        }
+        return;
+      }
       if (m && typeof m === "object" && m.type === "approval-request" && m.id && m.toolName) {
-        pendingApprovals.set(String(m.id), { tool: m.toolName, args: m.args, createdAt: Date.now() });
+        pendingApprovals.add(String(m.id), m.toolName, m.args);
         recordAudit(m.id, m.toolName, m.args, "request", "awaiting user");
       }
       if (m && typeof m === "object" && m.type === "approval-result" && m.id) {
-        const pending = pendingApprovals.get(String(m.id));
+        const pending = pendingApprovals.recordResult(String(m.id));
         if (pending) {
           recordAudit(m.id, pending.tool, pending.args, "launched", m.success ? String(m.result) : String(m.result));
         }
@@ -202,9 +235,10 @@ app.whenReady().then(async () => {
       if (m && typeof m === "object" && m.type === "approval-closed" && m.id) {
         const pending = pendingApprovals.get(String(m.id));
         if (pending) {
-          pendingApprovals.delete(String(m.id));
-          if (m.decision === "timeout" || m.decision === "cancelled") {
-            recordAudit(m.id, pending.tool, pending.args, m.decision, "closed");
+          if (pendingApprovals.finalize(String(m.id), m.decision as "allow" | "deny" | "timeout" | "cancelled")) {
+            if (m.decision === "timeout" || m.decision === "cancelled") {
+              recordAudit(m.id, pending.tool, pending.args, m.decision, "closed");
+            }
           }
         }
       }
@@ -506,14 +540,12 @@ await launchRuntime();
   ipcMain.handle("approval:respond", async (_e, id: unknown, decision: unknown) => {
     if (typeof id !== "string") return { success: false };
     if (typeof decision !== "string" || (decision !== "allow" && decision !== "deny")) return { success: false };
-    const pending = pendingApprovals.get(id);
-    if (pending) {
-      pendingApprovals.delete(id);
-      recordAudit(id, pending.tool, pending.args, decision, "done");
-    } else {
-      // Unknown/reused ID: record nothing (reused request ID ignored)
+    if (!pendingApprovals.respond(id, decision as "allow" | "deny")) {
+      // Unknown/reused ID or second response: ignored
       return { success: false };
     }
+    const pending = pendingApprovals.get(id)!;
+    recordAudit(id, pending.tool, pending.args, decision, "done");
     const rt = runtimeProcess;
     if (!rt) return { success: false };
     rt.postMessage({ type: "approval-response", id, decision });
