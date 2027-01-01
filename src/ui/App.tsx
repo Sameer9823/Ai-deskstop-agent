@@ -88,6 +88,9 @@ declare global {
       transcribe: (audioBase64: string, filename?: string) => Promise<{ success: boolean; text?: string; error?: string }>;
       speak: (text: string) => Promise<{ success: boolean; audioBase64?: string; contentType?: string; error?: string }>;
     };
+    approval: {
+      respond: (id: string, decision: "allow" | "deny") => Promise<{ success: boolean }>;
+    };
     conversations: {
         list: () => Promise<{ success: boolean; conversations?: ConversationMetadata[]; error?: string }>;
         create: (title: string) => Promise<{ success: boolean; conversation?: ConversationMetadata; error?: string }>;
@@ -493,6 +496,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   const runActiveRef = useRef(false);
   const runIdRef = useRef(0);
   const stoppedRef = useRef(false);
+  const [pendingApproval, setPendingApproval] = useState<{ id: string; tool: string; args: unknown } | null>(null);
   
   const { recording, startRecording, stopRecording } = useVoice();
   const voiceInitiatedRef = useRef(false);
@@ -509,10 +513,14 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const cleanup = window.jarvis.onEvent((e: Event) => {
       // Ignore events for other conversations
-      if (e.conversationId && e.conversationId !== activeConversationId) {
+      if ("conversationId" in e && e.conversationId && e.conversationId !== activeConversationId) {
         return;
       }
       switch (e.type) {
+        case "approval-request": {
+          setPendingApproval({ id: e.id, tool: e.toolName, args: e.args });
+          break;
+        }
         case "text-delta": {
           if (stoppedRef.current) break;
           runTextRef.current += e.textDelta;
@@ -760,6 +768,19 @@ const idleResolverRef = useRef<(() => void) | null>(null);
           currentSettings={settings}
           onSave={handleSaveSettings}
         />
+        {pendingApproval && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+            <div className="w-[420px] rounded-xl border border-cyan-800 bg-[#0a1526] p-5 text-cyan-100">
+              <p className="text-sm font-semibold mb-2">Permission needed</p>
+              <p className="text-xs text-cyan-400 mb-1">Tool: {pendingApproval.tool}</p>
+              <p className="text-xs text-cyan-400 mb-4">Arguments: {JSON.stringify(pendingApproval.args)}</p>
+              <div className="flex justify-end gap-2">
+                <Button variant="destructive" onClick={() => { setPendingApproval(null); window.jarvis.approval.respond(pendingApproval.id, "deny"); }}>Deny</Button>
+                <Button variant="default" onClick={() => { setPendingApproval(null); window.jarvis.approval.respond(pendingApproval.id, "allow"); }}>Allow once</Button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </MotionConfig>
   );

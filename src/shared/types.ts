@@ -37,4 +37,5 @@ export type Event =
   | { type: "run-failed"; error: string; conversationId?: string }
   | { type: "idle"; conversationId?: string }
   | { type: "system-metrics"; metrics: SystemMetrics; conversationId?: string }
-  | { type: "runtime-status"; status: RuntimeStatus; conversationId?: string };
+  | { type: "runtime-status"; status: RuntimeStatus; conversationId?: string }
+  | { type: "approval-request"; id: string; toolName: string; args: unknown };

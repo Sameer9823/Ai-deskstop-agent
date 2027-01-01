@@ -1,5 +1,6 @@
 // Runs in an Electron utilityProcess: holds API keys and the SamAI agent.
 import os from "node:os";
+import { spawn } from "node:child_process";
 import { z } from "zod";
 import {
   createClient,
@@ -14,6 +15,7 @@ import {
   groq,
   ollama,
 } from "samai-sdk";
+import { runOpenApp } from "./shared/openApp";
 
 const providers = { openai, anthropic, google, groq, ollama };
 const sessionsDir = process.argv[2];
@@ -53,6 +55,7 @@ const systemInfo = defineTool({
 });
 
 const ALLOWED_APPS = new Set(["notepad", "calculator"]);
+let automationDisabled = false;
 
 const openApplication = defineTool({
   name: "open_application",
@@ -62,11 +65,8 @@ const openApplication = defineTool({
   }),
   requiresApproval: true,
   execute: async ({ app }: { app: string }) => {
-    if (!ALLOWED_APPS.has(app)) return { success: false, error: `Unknown app: ${app}` };
-    const { spawn } = await import("node:child_process");
-    const child = spawn(app, [], { detached: true, stdio: "ignore" });
-    child.on("error", (e) => { throw new Error(`Failed to start ${app}: ${e.message}`); });
-    return { success: true, result: `Started ${app}` };
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    return runOpenApp(app, true, !automationDisabled, ((exe: string, args: string[], opts: any) => spawn(exe, args, opts)) as any);
   },
 });
 
@@ -163,7 +163,16 @@ port.on("message", async ({ data }) => {
     }
     return;
   }
-  if (data.type === "stop") return abort?.abort();
+  if (data.type === "set-automation") {
+    automationDisabled = data.disabled === true;
+    return;
+  }
+  if (data.type === "stop") {
+    for (const resolve of pendingApprovals.values()) resolve(false);
+    pendingApprovals.clear();
+    abort?.abort();
+    return;
+  }
   if (abort) return;
   if (data.type !== "ask") return;
   const { text, conversationId } = data;
@@ -176,7 +185,6 @@ port.on("message", async ({ data }) => {
   try {
     if (!model || !providers[providerName]) throw new Error("Provider or model not configured.");
     const providerFn = providers[providerName];
-    // Ollama doesn't require an API key
     const needsApiKey = providerName !== "ollama";
     if (needsApiKey && !apiKey) throw new Error("API key not set.");
     const client = createClient({ provider: providerFn(needsApiKey ? { apiKey } : {}) });
