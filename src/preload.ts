@@ -88,6 +88,9 @@ contextBridge.exposeInMainWorld("jarvis", {
     transcribe: (audioBase64: string, filename?: string) => ipcRenderer.invoke("voice:transcribe", audioBase64, filename),
     speak: (text: string) => ipcRenderer.invoke("voice:speak", text),
   },
+  approval: {
+    respond: (id: string, decision: "allow" | "deny") => ipcRenderer.invoke("approval:respond", id, decision),
+  },
   conversations: {
     create: (title: string) => ipcRenderer.invoke("conversations:create", title) as Promise<CreateResult>,
     get: (sessionId: string) => ipcRenderer.invoke("conversations:get", sessionId) as Promise<GetResult>,

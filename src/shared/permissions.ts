@@ -1,5 +1,9 @@
 export const APPROVAL_TIMEOUT_MS = 60000;
 export const ALLOWED_APPS = new Set(["notepad", "calculator"]);
+export const APP_EXECUTABLES: Record<string, string> = {
+  notepad: "notepad.exe",
+  calculator: "calc.exe",
+};
 
 export type PermissionLevel = "read" | "controlled" | "sensitive";
 export type Decision = "allow" | "deny";
@@ -10,22 +14,10 @@ export interface PermissionRequest {
   args: unknown;
 }
 
-export interface AuditEntry {
-  time: number;
-  tool: string;
-  args: string;
-  decision: Decision;
-  result: string;
-}
-
 export function permissionLevel(toolName: string): PermissionLevel {
   if (toolName === "read_file" || toolName === "list_files") return "read";
   if (toolName === "open_application") return "sensitive";
   return "sensitive";
-}
-
-export function classifyTool(toolName: string): PermissionLevel {
-  return permissionLevel(toolName);
 }
 
 export function checkAutomationEnabled(enabled: boolean, toolName: string): { allowed: boolean; reason?: string } {
@@ -36,15 +28,6 @@ export function checkAutomationEnabled(enabled: boolean, toolName: string): { al
 export function validateApp(app: string): { valid: boolean; error?: string } {
   if (!ALLOWED_APPS.has(app)) return { valid: false, error: `Unknown app: ${app}` };
   return { valid: true };
-}
-
-export function createAuditLog(): { append(entry: AuditEntry): void } {
-  let entries: AuditEntry[] = [];
-  return {
-    append(entry) {
-      entries.push(entry);
-    },
-  };
 }
 
 export function resolveRequest(

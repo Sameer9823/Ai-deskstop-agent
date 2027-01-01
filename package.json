@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite build --watch & electron . --no-sandbox",
     "build": "tsc && vite build && esbuild src/main.ts src/runtime.ts --bundle --platform=node --format=esm --packages=external --outdir=dist-electron && esbuild src/preload.ts --platform=node --format=cjs --outfile=dist-electron/preload.cjs",
-    "test": "npm run build && node test.mjs",
+    "test": "npm run build && node test.mjs && node test-phase4a.mjs",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit"
   },

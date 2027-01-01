@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
+import { checkAutomationEnabled } from "./shared/permissions";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const PROVIDERS = ["openai", "anthropic", "google", "groq", "ollama"] as const;
@@ -28,6 +29,12 @@ function saveAutomationDisabled(disabled: boolean): void {
 }
 
 let automationDisabled = loadAutomationDisabled();
+
+const pendingApprovals = new Map<string, { tool: string; args: unknown; createdAt: number }>();
+
+function recordAudit(tool: string, args: unknown, decision: string, result: string): void {
+  appendAudit(tool, args, decision, result);
+}
 
 function appendAudit(tool: string, args: unknown, decision: string, result: string): void {
   try {
@@ -182,6 +189,10 @@ app.whenReady().then(async () => {
     const p = utilityProcess.fork(path.join(here, "runtime.js"), args, { env: getCleanEnv() });
     p.on("message", async (m) => {
       if (!win.isDestroyed()) win.webContents.send("event", m);
+      if (m && typeof m === "object" && m.type === "approval-request" && m.id && m.toolName) {
+        pendingApprovals.set(String(m.id), { tool: m.toolName, args: m.args, createdAt: Date.now() });
+        recordAudit(m.toolName, m.args, "request", "awaiting user");
+      }
       // Update conversation metadata on idle
       if (m && typeof m === "object" && m.type === "idle" && m.conversationId) {
         const sessionId = m.conversationId;
@@ -228,6 +239,7 @@ app.whenReady().then(async () => {
     const { provider } = await getRuntimeArgs();
     const apiKey = await getApiKeyForRuntime(provider);
     if (apiKey) p.postMessage({ type: "set-api-key", apiKey });
+    p.postMessage({ type: "set-automation", disabled: automationDisabled });
     if (!win.isDestroyed()) win.webContents.send("event", { type: "runtime-status", status: "connected" });
     return p;
   };
@@ -476,6 +488,11 @@ await launchRuntime();
   ipcMain.handle("approval:respond", async (_e, id: unknown, decision: unknown) => {
     if (typeof id !== "string") return { success: false };
     if (typeof decision !== "string" || (decision !== "allow" && decision !== "deny")) return { success: false };
+    const pending = pendingApprovals.get(id);
+    if (pending) {
+      pendingApprovals.delete(id);
+      recordAudit(pending.tool, pending.args, decision, "done");
+    }
     const rt = runtimeProcess;
     if (!rt) return { success: false };
     rt.postMessage({ type: "approval-response", id, decision });
