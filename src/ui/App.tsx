@@ -790,6 +790,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
               <p className="text-sm font-semibold mb-2">Permission needed</p>
               <p className="text-xs text-cyan-400 mb-1">Tool: {pendingApproval.tool}</p>
               <p className="text-xs text-cyan-400 mb-4">Arguments: {JSON.stringify(pendingApproval.args)}</p>
+              {(pendingApproval as any).message && <p className="text-xs text-amber-300 mb-4">{(pendingApproval as any).message}</p>}
               <div className="flex justify-end gap-2">
                 <Button variant="destructive" onClick={() => { window.jarvis.approval.respond(pendingApproval.id, "deny"); setPendingApprovals((prev) => prev.filter((p) => p.id !== pendingApproval.id)); }}>Deny</Button>
                 <Button variant="default" onClick={() => { window.jarvis.approval.respond(pendingApproval.id, "allow"); setPendingApprovals((prev) => prev.filter((p) => p.id !== pendingApproval.id)); }}>Allow once</Button>

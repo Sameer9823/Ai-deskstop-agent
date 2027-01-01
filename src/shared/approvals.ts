@@ -30,7 +30,7 @@ export class ApprovalManager {
     return this._currentId;
   }
 
-  request(toolName: string, args: unknown, onId?: (id: string) => void): Promise<boolean> {
+  request(toolName: string, args: unknown, onId?: (id: string) => void, message?: string): Promise<boolean> {
     return new Promise((resolve) => {
       const id = String(++this.seq);
       this._currentId = id;
@@ -43,7 +43,7 @@ export class ApprovalManager {
         resolve(false);
       }, APPROVAL_TIMEOUT_MS);
       this.pending.set(id, { resolve, toolName, args, timer });
-      this.send({ type: "approval-request", id, toolName, args });
+      this.send({ type: "approval-request", id, toolName, args, message });
     });
   }
 

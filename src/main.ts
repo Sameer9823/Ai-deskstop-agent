@@ -231,23 +231,30 @@ app.whenReady().then(async () => {
       }
       if (m && typeof m === "object" && m.type === "approval-request" && m.id && m.toolName) {
         pendingApprovals.add(String(m.id), m.toolName, m.args);
-        recordAudit(m.id, m.toolName, m.args, "request", "awaiting user");
+        const isFileTool = ["list_folder", "search_files", "read_text_file"].includes(String(m.toolName));
+        if (!isFileTool) recordAudit(m.id, m.toolName, m.args, "request", "awaiting user");
+      }
+      if (m && typeof m === "object" && m.type === "file-audit" && m.tool && m.decision) {
+        appendAudit(m.id, m.tool, m.path ? { path: m.path } : m.args, m.decision, m.result ?? "");
+        return;
       }
       if (m && typeof m === "object" && m.type === "approval-result" && m.id) {
         const pending = pendingApprovals.recordResult(String(m.id));
         if (pending) {
-          recordAudit(m.id, pending.tool, pending.args, "launched", m.success ? String(m.result) : String(m.result));
+          const isFileTool = ["list_folder", "search_files", "read_text_file"].includes(pending.tool);
+          if (!isFileTool) recordAudit(m.id, pending.tool, pending.args, "launched", m.success ? String(m.result) : String(m.result));
         }
       }
       if (m && typeof m === "object" && m.type === "approval-closed" && m.id) {
         const pending = pendingApprovals.get(String(m.id));
-        if (pending) {
-          if (pendingApprovals.finalize(String(m.id), m.decision as "allow" | "deny" | "timeout" | "cancelled")) {
-            if (m.decision === "timeout" || m.decision === "cancelled") {
-              recordAudit(m.id, pending.tool, pending.args, m.decision, "closed");
+          if (pending) {
+            if (pendingApprovals.finalize(String(m.id), m.decision as "allow" | "deny" | "timeout" | "cancelled")) {
+              const isFileTool = ["list_folder", "search_files", "read_text_file"].includes(pending.tool);
+              if ((m.decision === "timeout" || m.decision === "cancelled") && !isFileTool) {
+                recordAudit(m.id, pending.tool, pending.args, m.decision, "closed");
+              }
             }
           }
-        }
       }
       // Update conversation metadata on idle
       if (m && typeof m === "object" && m.type === "idle" && m.conversationId) {

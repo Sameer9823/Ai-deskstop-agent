@@ -130,13 +130,13 @@ export async function searchFiles(
   const maxResults = opts.maxResults ?? MAX_RESULTS;
   const maxDepth = opts.maxDepth ?? MAX_SEARCH_DEPTH;
   const timeoutMs = opts.timeoutMs ?? SEARCH_TIMEOUT_MS;
-  const re = safeRegex(pattern);
-  if (!re) return { success: false, error: "Invalid pattern" };
-  const regex: RegExp = re;
+  if (typeof pattern !== "string" || pattern.length === 0) return { success: false, error: "Empty search text" };
+  // Plain literal substring, case-insensitive. Not a user/model regex.
+  const needle = pattern.toLowerCase();
   const results: string[] = [];
   const start = Date.now();
   async function walk(dir: string, depth: number): Promise<void> {
-    if (results.length >= maxResults || depth > maxDepth || Date.now() - start > timeoutMs) return;
+    if (results.length >= maxResults || depth > maxDepth) return;
     let entries;
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });
@@ -145,27 +145,26 @@ export async function searchFiles(
     }
     for (const e of entries) {
       if (results.length >= maxResults) return;
+      if (Date.now() - start > timeoutMs) return;
       const full = path.join(dir, e.name);
       if (e.isDirectory()) {
         await walk(full, depth + 1);
-      } else if (e.isFile() && TEXT_EXT.has(path.extname(e.name).toLowerCase()) && !isBlockedFile(full)) {
-        try {
-          const content = await fs.readFile(full, "utf-8");
-          if (regex.test(content)) results.push(full);
-        } catch {}
+        continue;
       }
+      if (!e.isFile()) continue;
+      if (!TEXT_EXT.has(path.extname(e.name).toLowerCase())) continue;
+      if (isBlockedFile(full)) continue;
+      try {
+        const st = await fs.stat(full);
+        if (st.size > MAX_FILE_BYTES) continue; // skip files over 2 MB
+        const content = await fs.readFile(full, "utf-8");
+        if (content.toLowerCase().includes(needle)) results.push(full);
+      } catch {}
+      if (Date.now() - start > timeoutMs) return;
     }
   }
   await walk(root.path!, 0);
   return { success: true, files: results };
-}
-
-export function safeRegex(pattern: string): RegExp | null {
-  try {
-    return new RegExp(pattern, "i");
-  } catch {
-    return null;
-  }
 }
 
 export async function gateTool(

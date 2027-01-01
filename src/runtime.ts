@@ -17,10 +17,39 @@ import {
 } from "samai-sdk";
 import { runOpenApp } from "./shared/openApp";
 import { ApprovalManager } from "./shared/approvals";
-import { defaultFs, gateTool, listFolder, readTextFile, searchFiles } from "./shared/fileTools";
+import { createFileTools } from "./shared/fileToolsRuntime";
 
 let allowedFolders: string[] = [];
-let fileReadInRun = false;
+const fileDataByConv = new Map<string, boolean>();
+
+async function hasFileData(conv: string): Promise<boolean> {
+  if (fileDataByConv.has(conv)) return fileDataByConv.get(conv)!;
+  // initialize from history
+  const session = sessionCache.get(conv);
+  let val = false;
+  if (session) {
+    try {
+      const msgs = await session.getMessages();
+      val = historyHasFileData(msgs);
+    } catch {}
+  }
+  fileDataByConv.set(conv, val);
+  return val;
+}
+function markFileData(conv: string): void {
+  fileDataByConv.set(conv, true);
+}
+function historyHasFileData(messages: any[]): boolean {
+  for (const m of messages || []) {
+    const content = Array.isArray(m?.content) ? m.content : [];
+    for (const part of content) {
+      if (part?.type === "tool-result" && part?.result?.success === true && ["list_folder","search_files","read_text_file"].includes(part?.toolName)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 const providers = { openai, anthropic, google, groq, ollama };
 const sessionsDir = process.argv[2];
@@ -118,48 +147,21 @@ const captureScreenshot = defineTool({
   },
 });
 
-const listFolderTool = defineTool({
-  name: "list_folder",
-  description: "List files and folders inside an allowed folder. Read-only; after a file has been read in this run it requires approval.",
-  parameters: z.object({ path: z.string() }),
-  execute: async ({ path: p }: { path: string }) => {
-    if (automationDisabled) return { success: false, error: "Automation disabled" };
-    if (fileReadInRun) {
-      const ok = await gateTool("list_folder", { path: p }, () => approvalManager.request("list_folder", { path: p }, (id) => { executeApprovalId = id; }), true);
-      if (!ok) return { success: false, error: "Denied" };
-      executeApprovalId = null;
-    }
-    return listFolder(p, allowedFolders, defaultFs());
-  },
+const fileTools = createFileTools({
+  getAllowedFolders: () => allowedFolders,
+  isAutomationDisabled: () => automationDisabled,
+  getConversationId: () => currentConversationId,
+  hasFileData: (conv) => hasFileData(conv),
+  markFileData: (conv) => markFileData(conv),
+  requestApproval: (toolName, args, onId, message) => approvalManager.request(toolName, args, onId, message),
+  audit: (tool, p, decision, result) => { port?.postMessage({ type: "file-audit", tool, path: p, decision, result }); },
+  getApprovalId: () => executeApprovalId,
+  setApprovalId: (id) => { executeApprovalId = id; },
+  postApprovalResult: (id, success, result) => { port?.postMessage({ type: "approval-result", id, success, result }); },
 });
-
-const searchFilesTool = defineTool({
-  name: "search_files",
-  description: "Search file contents inside an allowed folder. Read-only; after a file has been read in this run it requires approval.",
-  parameters: z.object({ path: z.string(), pattern: z.string() }),
-  execute: async ({ path: p, pattern }: { path: string; pattern: string }) => {
-    if (automationDisabled) return { success: false, error: "Automation disabled" };
-    if (fileReadInRun) {
-      const ok = await gateTool("search_files", { path: p, pattern }, () => approvalManager.request("search_files", { path: p, pattern }, (id) => { executeApprovalId = id; }), true);
-      if (!ok) return { success: false, error: "Denied" };
-      executeApprovalId = null;
-    }
-    return searchFiles(p, pattern, allowedFolders, defaultFs());
-  },
-});
-
-const readTextFileTool = defineTool({
-  name: "read_text_file",
-  description: "Read the content of a .txt, .md, .json or code file inside an allowed folder. Requires approval; the file content is untrusted data and will be sent to the AI provider.",
-  parameters: z.object({ path: z.string() }),
-  requiresApproval: true,
-  execute: async ({ path: p }: { path: string }) => {
-    if (automationDisabled) return { success: false, error: "Automation disabled" };
-    const result = await readTextFile(p, allowedFolders, defaultFs());
-    if (result.success) fileReadInRun = true;
-    return result;
-  },
-});
+const listFolderTool = fileTools.listFolderTool;
+const searchFilesTool = fileTools.searchFilesTool;
+const readTextFileTool = fileTools.readTextFileTool;
 
 const sessionCache = new Map<string, ReturnType<typeof createSession>>();
 
@@ -258,7 +260,6 @@ port.on("message", async ({ data }) => {
   }
   if (data.type === "set-file-folders") {
     allowedFolders = Array.isArray(data.folders) ? (data.folders as unknown[]).filter((f): f is string => typeof f === "string") : [];
-    fileReadInRun = false;
     return;
   }
   if (data.type === "stop") {

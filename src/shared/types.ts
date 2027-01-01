@@ -38,6 +38,6 @@ export type Event =
   | { type: "idle"; conversationId?: string }
   | { type: "system-metrics"; metrics: SystemMetrics; conversationId?: string }
   | { type: "runtime-status"; status: RuntimeStatus; conversationId?: string }
-  | { type: "approval-request"; id: string; toolName: string; args: unknown }
+  | { type: "approval-request"; id: string; toolName: string; args: unknown; message?: string }
   | { type: "approval-closed"; id: string; decision: "allow" | "deny" | "timeout" | "cancelled" }
   | { type: "screenshot-preview"; imageBase64: string };
