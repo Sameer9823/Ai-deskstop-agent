@@ -32,13 +32,13 @@ let automationDisabled = loadAutomationDisabled();
 
 const pendingApprovals = new Map<string, { tool: string; args: unknown; createdAt: number }>();
 
-function recordAudit(tool: string, args: unknown, decision: string, result: string): void {
-  appendAudit(tool, args, decision, result);
+function recordAudit(id: string | undefined, tool: string, args: unknown, decision: string, result: string): void {
+  appendAudit(id, tool, args, decision, result);
 }
 
-function appendAudit(tool: string, args: unknown, decision: string, result: string): void {
+function appendAudit(id: string | undefined, tool: string, args: unknown, decision: string, result: string): void {
   try {
-    fs.appendFileSync(AUDIT_FILE, JSON.stringify({ time: Date.now(), tool, args: JSON.stringify(args), decision, result }) + "\n");
+    fs.appendFileSync(AUDIT_FILE, JSON.stringify({ time: Date.now(), id, tool, args: JSON.stringify(args), decision, result }) + "\n");
   } catch {}
 }
 
@@ -191,19 +191,21 @@ app.whenReady().then(async () => {
       if (!win.isDestroyed()) win.webContents.send("event", m);
       if (m && typeof m === "object" && m.type === "approval-request" && m.id && m.toolName) {
         pendingApprovals.set(String(m.id), { tool: m.toolName, args: m.args, createdAt: Date.now() });
-        recordAudit(m.toolName, m.args, "request", "awaiting user");
+        recordAudit(m.id, m.toolName, m.args, "request", "awaiting user");
       }
       if (m && typeof m === "object" && m.type === "approval-result" && m.id) {
         const pending = pendingApprovals.get(String(m.id));
         if (pending) {
-          recordAudit(pending.tool, pending.args, "launched", m.success ? String(m.result) : String(m.result));
+          recordAudit(m.id, pending.tool, pending.args, "launched", m.success ? String(m.result) : String(m.result));
         }
       }
       if (m && typeof m === "object" && m.type === "approval-closed" && m.id) {
         const pending = pendingApprovals.get(String(m.id));
         if (pending) {
           pendingApprovals.delete(String(m.id));
-          recordAudit(pending.tool, pending.args, m.decision === "allow" ? "allow" : m.decision === "deny" ? "deny" : "timeout", "closed");
+          if (m.decision === "timeout" || m.decision === "cancelled") {
+            recordAudit(m.id, pending.tool, pending.args, m.decision, "closed");
+          }
         }
       }
       // Update conversation metadata on idle
@@ -507,7 +509,7 @@ await launchRuntime();
     const pending = pendingApprovals.get(id);
     if (pending) {
       pendingApprovals.delete(id);
-      recordAudit(pending.tool, pending.args, decision, "done");
+      recordAudit(id, pending.tool, pending.args, decision, "done");
     } else {
       // Unknown/reused ID: record nothing (reused request ID ignored)
       return { success: false };
