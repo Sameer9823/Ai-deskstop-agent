@@ -92,6 +92,7 @@ function App() {
   const [systemMetrics, setSystemMetrics] = useState<SystemMetrics | null>(null);
   const [inputValue, setInputValue] = useState("");
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [showConversations, setShowConversations] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
   const [showConversations, setShowConversations] = useState(false);
@@ -464,6 +465,18 @@ function App() {
           </div>
         )}
       </div>
+      {showConversations && (
+        <div className="fixed inset-0 z-40 flex">
+          <div className="w-80 border-r border-border bg-surface">
+            <ConversationsPanel
+              activeConversationId={activeConversationId}
+              onSelectConversation={(id) => { handleSelectConversation(id); setShowConversations(false); }}
+              onNewConversation={handleNewConversation}
+            />
+          </div>
+          <div className="flex-1" onClick={() => setShowConversations(false)} />
+        </div>
+      )}
     </MotionConfig>
   );
 }
