@@ -28,6 +28,11 @@ import {
   Sparkles,
   MoreHorizontal,
 } from "lucide-react";
+import { Sidebar as HUDSidebar } from "./hud/Sidebar";
+import { TopBar as HUDTopBar } from "./hud/TopBar";
+import { Stage } from "./hud/Stage";
+import { Composer } from "./hud/Composer";
+import { RightPanel as HUDRightPanel } from "./hud/RightPanel";
 import {
   Orb,
   Button,
@@ -754,30 +759,12 @@ const idleResolverRef = useRef<(() => void) | null>(null);
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="grid h-screen w-screen grid-cols-[16rem_20rem_1fr_20rem] grid-rows-[3.5rem_1fr] bg-[#030817] text-cyan-100">
-        <Sidebar activeTab={activeTab} onTabChange={setActiveTab} onSettingsClick={() => setShowSettings(true)} />
-        <ConversationsPanel
-          activeConversationId={activeConversationId}
-          onSelectConversation={handleSelectConversation}
-          onNewConversation={handleNewConversation}
-        />
-        <TopBar
-          runtimeStatus={runtimeStatus}
-          systemMetrics={systemMetrics}
-        />
-        <ChatArea
-          messages={messages}
-          orbState={orbState}
-          onSend={send}
-          onStop={stop}
-          disabled={busy}
-          inputValue={inputValue}
-          onInputChange={handleInputChange}
-          onMic={handleMic}
-          recording={recording}
-          transcribing={transcribing}
-        />
-        <RightPanel agentState={agentState} toolActivity={toolActivity} messages={messages} />
+      <div className="grid h-screen w-screen grid-cols-[200px_minmax(0,1fr)_320px] grid-rows-[72px_1fr_80px] bg-background text-text">
+        <HUDSidebar activeTab={activeTab} onTabChange={setActiveTab} onSettingsClick={() => setShowSettings(true)} />
+        <HUDTopBar runtimeStatus={runtimeStatus} systemMetrics={systemMetrics} />
+        <Stage messages={messages} />
+        <Composer inputValue={inputValue} onInputChange={handleInputChange} onSend={send} onStop={stop} onMic={handleMic} recording={recording} transcribing={transcribing} busy={busy} />
+        <HUDRightPanel agentState={agentState} toolActivity={toolActivity} messages={messages} />
         <SettingsDialog
           isOpen={showSettings}
           onClose={() => setShowSettings(false)}

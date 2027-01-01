@@ -1,73 +1,39 @@
 @import "tailwindcss";
 
 @theme {
-  --color-background: #030817;
-  --color-foreground: #e2f3ff;
-  --color-muted: #1e2a3a;
-  --color-border: #164e63;
-  --color-primary: #06b6d4;
-  --color-primary-hover: #0891b2;
-  --color-secondary: #0e7490;
-  --color-accent: #a855f7;
-  --color-destructive: #ef4444;
-  --color-success: #22c55e;
-  --color-warning: #f59e0b;
+  --color-background: #0B0507;
+  --color-surface: #170A0D;
+  --color-raised: #211013;
+  --color-border: #4A1C22;
+  --color-primary: #DC2626;
+  --color-primary-hover: #B91C1C;
+  --color-glow: #FF4D4D;
+  --color-text: #F8ECEC;
+  --color-muted: #C4A5A5;
+  --color-success: #22C55E;
+  --color-warning: #F59E0B;
 }
 
-* {
-  scrollbar-width: thin;
-  scrollbar-color: #164e63 transparent;
-}
-
-*::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-*::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-*::-webkit-scrollbar-thumb {
-  background-color: #164e63;
-  border-radius: 3px;
-}
-
-*::-webkit-scrollbar-thumb:hover {
-  background-color: #0e7490;
-}
+* { scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background-color: var(--color-border); border-radius: 3px; }
+*::-webkit-scrollbar-thumb:hover { background-color: var(--color-primary-hover); }
 
 body {
   background: var(--color-background);
-  color: var(--color-foreground);
+  color: var(--color-text);
   color-scheme: dark;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
 }
+input, button, select, textarea { font-family: inherit; }
 
-input, button, select, textarea {
-  font-family: inherit;
-}
+@keyframes pulse-ring { 0% { transform: scale(1); opacity: 0.3; } 50% { transform: scale(1.15); opacity: 0.1; } 100% { transform: scale(1); opacity: 0.3; } }
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.animate-spin { animation: spin 1s linear infinite; }
+.animate-pulse-ring { animation: pulse-ring 3s ease-in-out infinite; }
 
-kbd {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.75em;
-}
-
-@keyframes pulse-ring {
-  0% { transform: scale(1); opacity: 0.3; }
-  50% { transform: scale(1.15); opacity: 0.1; }
-  100% { transform: scale(1); opacity: 0.3; }
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-.animate-spin {
-  animation: spin 1s linear infinite;
-}
-
-.animate-pulse-ring {
-  animation: pulse-ring 3s ease-in-out infinite;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
