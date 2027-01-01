@@ -29,6 +29,20 @@ const approvalManager = new ApprovalManager((msg) => port?.postMessage(msg));
 
 let executeApprovalId: string | null = null;
 
+const pendingWindowRequests = new Map<string, (res: any) => void>();
+let windowReqSeq = 0;
+
+function callMainWindow(action: string, args: unknown): Promise<any> {
+  return new Promise((resolve) => {
+    const id = String(++windowReqSeq);
+    pendingWindowRequests.set(id, resolve);
+    port?.postMessage({ type: "window-request", id, action, args });
+    setTimeout(() => {
+      if (pendingWindowRequests.delete(id)) resolve({ success: false, error: "Window request timed out" });
+    }, 15000);
+  });
+}
+
 const systemInfo = defineTool({
   name: "get_system_info",
   description: "Read this computer's RAM, CPU core count and uptime.",
@@ -56,6 +70,47 @@ const openApplication = defineTool({
     if (automationDisabled) return { success: false, error: "Automation disabled" };
     const result = await runOpenApp(app, true, !automationDisabled, ((exe: string, args: string[], opts: any) => spawn(exe, args, opts)) as any);
     port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? result.result : result.error });
+    executeApprovalId = null;
+    return result;
+  },
+});
+
+const listWindows = defineTool({
+  name: "list_windows",
+  description: "List visible application windows (title, handle). Read-only; no approval needed.",
+  parameters: z.object({}),
+  execute: async () => {
+    return await callMainWindow("list_windows", {});
+  },
+});
+
+const switchWindow = defineTool({
+  name: "switch_window",
+  description: "Bring a window to the front. Requires approval. Verifies the window actually came to the front.",
+  parameters: z.object({
+    handle: z.string().or(z.number()),
+  }),
+  requiresApproval: true,
+  execute: async ({ handle }: { handle: string | number }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    const result = await callMainWindow("switch_window", { handle });
+    port?.postMessage({ type: "approval-result", id: executeApprovalId, success: (result as any)?.success ?? false, result: (result as any)?.result ?? (result as any)?.error });
+    executeApprovalId = null;
+    return result;
+  },
+});
+
+const captureScreenshot = defineTool({
+  name: "capture_screenshot",
+  description: "Capture a screenshot. Requires approval. With approval the image is returned (and may be sent to the AI provider). Not saved or sent without approval.",
+  parameters: z.object({
+    handle: z.string().or(z.number()).optional(),
+  }),
+  requiresApproval: true,
+  execute: async ({ handle }: { handle?: string | number }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    const result = await callMainWindow("capture_screenshot", { handle });
+    port?.postMessage({ type: "approval-result", id: executeApprovalId, success: (result as any)?.success ?? false, result: (result as any)?.result ?? (result as any)?.error });
     executeApprovalId = null;
     return result;
   },
@@ -179,7 +234,7 @@ port.on("message", async ({ data }) => {
     const agent = defineAgent({
       name: "JARVIS",
       model,
-      tools: [systemInfo, openApplication],
+      tools: [systemInfo, openApplication, listWindows, switchWindow, captureScreenshot],
       instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it.",
     });
     const session = getSession(conversationId);

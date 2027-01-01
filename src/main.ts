@@ -191,6 +191,37 @@ app.whenReady().then(async () => {
     const p = utilityProcess.fork(path.join(here, "runtime.js"), args, { env: getCleanEnv() });
     p.on("message", async (m) => {
       if (!win.isDestroyed()) win.webContents.send("event", m);
+      if (m && typeof m === "object" && m.type === "window-request" && m.id && m.action) {
+        try {
+          let data: Record<string, unknown>;
+          if (m.action === "list_windows") {
+            data = { success: true, windows: BrowserWindow.getAllWindows().map((w) => ({ id: w.id, title: w.getTitle(), isFocused: w.isFocused() })) };
+          } else if (m.action === "switch_window") {
+            const bw = BrowserWindow.getAllWindows().find((w) => String(w.id) === String(m.args?.handle));
+            if (!bw) {
+              data = { success: false, error: "Window not found" };
+            } else {
+              bw.show();
+              bw.focus();
+              bw.moveTop();
+              const ok = bw.isFocused();
+              data = { success: ok, result: ok ? "Window brought to front" : "Failed to bring to front", focused: ok };
+            }
+          } else if (m.action === "capture_screenshot") {
+            const { desktopCapturer } = await import("electron");
+            const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1920, height: 1080 } });
+            const src = sources[0];
+            const base64 = src?.thumbnail?.toPNG().toString("base64") ?? "";
+            data = { success: true, result: "Screenshot captured (will be sent to the AI provider on approval)", imageBase64: base64 };
+          } else {
+            data = { success: false, error: `Unknown window action: ${m.action}` };
+          }
+          p.postMessage({ type: "window-response", id: m.id, ...data });
+        } catch (err) {
+          p.postMessage({ type: "window-response", id: m.id, success: false, error: err instanceof Error ? err.message : "Unknown error" });
+        }
+        return;
+      }
       if (m && typeof m === "object" && m.type === "approval-request" && m.id && m.toolName) {
         pendingApprovals.add(String(m.id), m.toolName, m.args);
         recordAudit(m.id, m.toolName, m.args, "request", "awaiting user");
