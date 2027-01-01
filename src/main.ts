@@ -193,6 +193,19 @@ app.whenReady().then(async () => {
         pendingApprovals.set(String(m.id), { tool: m.toolName, args: m.args, createdAt: Date.now() });
         recordAudit(m.toolName, m.args, "request", "awaiting user");
       }
+      if (m && typeof m === "object" && m.type === "approval-result" && m.id) {
+        const pending = pendingApprovals.get(String(m.id));
+        if (pending) {
+          recordAudit(pending.tool, pending.args, "launched", m.success ? String(m.result) : String(m.result));
+        }
+      }
+      if (m && typeof m === "object" && m.type === "approval-closed" && m.id) {
+        const pending = pendingApprovals.get(String(m.id));
+        if (pending) {
+          pendingApprovals.delete(String(m.id));
+          recordAudit(pending.tool, pending.args, m.decision === "allow" ? "allow" : m.decision === "deny" ? "deny" : "timeout", "closed");
+        }
+      }
       // Update conversation metadata on idle
       if (m && typeof m === "object" && m.type === "idle" && m.conversationId) {
         const sessionId = m.conversationId;
@@ -325,6 +338,9 @@ await launchRuntime();
     if (typeof disabled !== "boolean") return { success: false };
     automationDisabled = disabled;
     saveAutomationDisabled(disabled);
+    if (runtimeProcess) {
+      runtimeProcess.postMessage({ type: "set-automation", disabled });
+    }
     return { success: true };
   });
 
@@ -492,6 +508,9 @@ await launchRuntime();
     if (pending) {
       pendingApprovals.delete(id);
       recordAudit(pending.tool, pending.args, decision, "done");
+    } else {
+      // Unknown/reused ID: record nothing (reused request ID ignored)
+      return { success: false };
     }
     const rt = runtimeProcess;
     if (!rt) return { success: false };

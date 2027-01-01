@@ -31,6 +31,23 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
   const [showApiKey, setShowApiKey] = useState(false);
   const [keyStatus, setKeyStatus] = useState<{ hasKey: boolean; loading: boolean }>({ hasKey: false, loading: true });
   const [keyError, setKeyError] = useState<string | null>(null);
+  const [automationDisabled, setAutomationDisabled] = useState(false);
+
+  useEffect(() => {
+    window.jarvis.settings.getAutomation().then((r) => {
+      if (r.success) setAutomationDisabled(r.disabled);
+    }).catch(() => {});
+  }, [isOpen]);
+
+  const toggleAutomation = async () => {
+    const next = !automationDisabled;
+    setAutomationDisabled(next);
+    try {
+      await window.jarvis.settings.setAutomation(next);
+    } catch {
+      setAutomationDisabled(!next);
+    }
+  };
 
   useEffect(() => {
     setSettings(currentSettings);
@@ -230,6 +247,24 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
               </div>
               <p className="text-xs text-cyan-600">
                 Keys are encrypted and stored in Windows Credential Manager. The renderer never sees them.
+              </p>
+            </div>
+
+            <Separator />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="mb-0">Disable automation</Label>
+                <input
+                  type="checkbox"
+                  checked={automationDisabled}
+                  onChange={toggleAutomation}
+                  aria-label="Disable automation"
+                  className="h-4 w-4"
+                />
+              </div>
+              <p className="text-xs text-cyan-600">
+                When enabled, tool execution is blocked and pending approvals are denied. This persists across restarts.
               </p>
             </div>
 

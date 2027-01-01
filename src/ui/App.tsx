@@ -83,6 +83,8 @@ declare global {
         getConfig: () => Promise<{ success: boolean; config?: Record<Provider, { hasKey: boolean }>; error?: string }>;
         update: (settings: { provider?: string; model?: string }) => Promise<{ success: boolean; error?: string }>;
         get: () => Promise<{ success: boolean; settings: { provider: Provider; model: string } }>;
+        getAutomation: () => Promise<{ success: boolean; disabled: boolean }>;
+        setAutomation: (disabled: boolean) => Promise<{ success: boolean }>;
       };
       voice: {
       transcribe: (audioBase64: string, filename?: string) => Promise<{ success: boolean; text?: string; error?: string }>;
@@ -496,7 +498,8 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   const runActiveRef = useRef(false);
   const runIdRef = useRef(0);
   const stoppedRef = useRef(false);
-  const [pendingApproval, setPendingApproval] = useState<{ id: string; tool: string; args: unknown } | null>(null);
+  const [pendingApprovals, setPendingApprovals] = useState<Array<{ id: string; tool: string; args: unknown }>>([]);
+  const pendingApproval = pendingApprovals[0] ?? null;
   
   const { recording, startRecording, stopRecording } = useVoice();
   const voiceInitiatedRef = useRef(false);
@@ -518,7 +521,11 @@ const idleResolverRef = useRef<(() => void) | null>(null);
       }
       switch (e.type) {
         case "approval-request": {
-          setPendingApproval({ id: e.id, tool: e.toolName, args: e.args });
+          setPendingApprovals((prev) => prev.some((p) => p.id === e.id) ? prev : [...prev, { id: e.id, tool: e.toolName, args: e.args }]);
+          break;
+        }
+        case "approval-closed": {
+          setPendingApprovals((prev) => prev.filter((p) => p.id !== e.id));
           break;
         }
         case "text-delta": {
@@ -775,8 +782,8 @@ const idleResolverRef = useRef<(() => void) | null>(null);
               <p className="text-xs text-cyan-400 mb-1">Tool: {pendingApproval.tool}</p>
               <p className="text-xs text-cyan-400 mb-4">Arguments: {JSON.stringify(pendingApproval.args)}</p>
               <div className="flex justify-end gap-2">
-                <Button variant="destructive" onClick={() => { setPendingApproval(null); window.jarvis.approval.respond(pendingApproval.id, "deny"); }}>Deny</Button>
-                <Button variant="default" onClick={() => { setPendingApproval(null); window.jarvis.approval.respond(pendingApproval.id, "allow"); }}>Allow once</Button>
+                <Button variant="destructive" onClick={() => { window.jarvis.approval.respond(pendingApproval.id, "deny"); setPendingApprovals((prev) => prev.filter((p) => p.id !== pendingApproval.id)); }}>Deny</Button>
+                <Button variant="default" onClick={() => { window.jarvis.approval.respond(pendingApproval.id, "allow"); setPendingApprovals((prev) => prev.filter((p) => p.id !== pendingApproval.id)); }}>Allow once</Button>
               </div>
             </div>
           </div>
