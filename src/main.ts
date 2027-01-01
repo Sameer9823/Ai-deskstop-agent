@@ -198,13 +198,13 @@ app.whenReady().then(async () => {
         try {
           let data: Record<string, unknown>;
           if (m.action === "list_windows") {
-            const runner = { run: (script: string, args: string[]) => runPowerShell(script, args) };
+            const runner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
             const res = await listWindows(runner);
             lastWindowHandles = new Set(res.windows.map((w) => String(w.id)));
             data = res;
           } else if (m.action === "switch_window") {
             const handle = m.args?.handle;
-            const runner = { run: (script: string, args: string[]) => runPowerShell(script, args) };
+            const runner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
             data = await switchWindow(handle, lastWindowHandles, runner);
           } else if (m.action === "capture_screenshot") {
             const { desktopCapturer } = await import("electron");
