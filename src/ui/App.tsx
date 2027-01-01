@@ -229,18 +229,6 @@ function TopBar({ runtimeStatus, systemMetrics }: {
 
 
       <div className="flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="icon"
-          disabled
-          aria-label="Microphone (Coming later)"
-          title="Coming later"
-        >
-          <MicOff className="h-5 w-5 text-cyan-600" />
-        </Button>
-        <Badge variant={runtimeStatus === "connected" ? "success" : runtimeStatus === "error" ? "destructive" : "outline"}>
-          {runtimeStatus}
-        </Badge>
       </div>
     </header>
   );
