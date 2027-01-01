@@ -613,6 +613,7 @@ await launchRuntime();
       };
       fs.writeFileSync(getConversationPath(sessionId), JSON.stringify(conversation, null, 2));
       targetConversationId = sessionId;
+      ensureConversationsDir();
     } else if (!validateSessionId(targetConversationId)) {
       return { success: false, conversationId: undefined };
     }

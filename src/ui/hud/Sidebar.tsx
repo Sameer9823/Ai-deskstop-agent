@@ -1,4 +1,4 @@
-import { LayoutDashboard, MessageSquare, BrainCircuit, Monitor, Database, Settings as SettingsIcon, CheckCircle, Loader2 } from "lucide-react";
+import { LayoutDashboard, MessageSquare, BrainCircuit, Monitor, Database, Settings as SettingsIcon, CheckCircle, AlertCircle, Loader2 } from "lucide-react";
 import { cn } from "@/shared/utils";
 import { Button } from "../components";
 
@@ -13,17 +13,11 @@ const MENU = [
   { id: "settings", label: "Settings", icon: SettingsIcon },
 ];
 
-export function Sidebar({ activeTab, onTabChange, onSettingsClick }: { activeTab: string; onTabChange: (tab: string) => void; onSettingsClick: () => void }) {
+export function Sidebar({ activeTab, onTabChange, onSettingsClick, runtimeStatus }: { activeTab: string; onTabChange: (tab: string) => void; onSettingsClick: () => void; runtimeStatus: string }) {
   return (
     <aside className="col-start-1 row-start-2 row-span-2 flex h-full flex-col border-r border-border bg-surface">
       <div className="flex items-center gap-2 px-3 py-2">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white">
-          <span className="text-lg font-bold">J</span>
-        </div>
-        <div>
-          <p className="text-sm font-semibold text-text">JARVIS</p>
-          <p className="text-xs text-muted">Your AI Desktop Assistant</p>
-        </div>
+        <span className="text-sm font-semibold text-text">JARVIS</span>
       </div>
       <nav className="flex-1 space-y-1 overflow-y-auto px-2 py-2" role="navigation" aria-label="Main navigation">
         {MENU.map((item) => (
@@ -47,13 +41,10 @@ export function Sidebar({ activeTab, onTabChange, onSettingsClick }: { activeTab
       </nav>
       <div className="m-2 rounded-md border border-border bg-raised p-2">
         <div className="flex items-center gap-2 text-xs text-text">
-          <CheckCircle className="h-4 w-4 text-success" aria-hidden="true" />
+          {runtimeStatus === "connected" ? <CheckCircle className="h-4 w-4 text-success" aria-hidden="true" /> : runtimeStatus === "error" ? <AlertCircle className="h-4 w-4 text-warning" aria-hidden="true" /> : <Loader2 className="h-4 w-4 text-muted" aria-hidden="true" />}
           <span>SamAI SDK</span>
         </div>
-        <p className="mt-1 text-[10px] text-muted">
-          <Loader2 className="mr-1 inline h-3 w-3 animate-spin" aria-hidden="true" />
-          Connected
-        </p>
+        <p className="mt-1 text-[10px] text-muted">{runtimeStatus === "connected" ? "Connected" : runtimeStatus === "error" ? "Error" : "Connecting"}</p>
       </div>
     </aside>
   );

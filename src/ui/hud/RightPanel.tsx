@@ -1,5 +1,14 @@
-import { Activity, Bot, CheckCircle, Plus, Zap } from "lucide-react";
+import { Activity, Bot, CheckCircle, Code2, Cpu, FileText, FolderOpen, Globe, Bell } from "lucide-react";
 import type { ToolActivity, AgentState, Message } from "@/shared/types";
+
+const QUICK = [
+  { icon: Code2, label: "Open VS Code" },
+  { icon: Globe, label: "Search Web" },
+  { icon: Cpu, label: "Check System" },
+  { icon: FolderOpen, label: "Open Files" },
+  { icon: FileText, label: "Create Report" },
+  { icon: Bell, label: "Set Reminder" },
+];
 
 export function RightPanel({ agentState, toolActivity, messages }: { agentState: AgentState; toolActivity: ToolActivity[]; messages: Message[] }) {
   return (
@@ -14,10 +23,12 @@ export function RightPanel({ agentState, toolActivity, messages }: { agentState:
       </section>
       <section>
         <h2 className="text-xs font-semibold uppercase text-muted">Quick Actions</h2>
-        <div className="mt-1 grid grid-cols-3 gap-1">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <button key={i} disabled className="flex flex-col items-center gap-1 rounded-md border border-border bg-raised p-2 text-[10px] text-muted disabled:cursor-not-allowed">
-              <Zap className="h-4 w-4" aria-hidden="true" />Action {i + 1}<span className="text-[9px]">Soon</span>
+        <div className="mt-1 grid grid-cols-2 gap-1">
+          {QUICK.map((q, i) => (
+            <button key={i} disabled title="Coming later" className="flex items-center gap-1 rounded-md border border-border bg-raised p-2 text-[10px] text-muted disabled:cursor-not-allowed">
+              <q.icon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="truncate">{q.label}</span>
+              <span className="ml-auto text-[9px]">Soon</span>
             </button>
           ))}
         </div>

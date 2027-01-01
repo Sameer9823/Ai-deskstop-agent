@@ -496,6 +496,7 @@ function App() {
   const [systemMetrics, setSystemMetrics] = useState<SystemMetrics | null>(null);
   const [inputValue, setInputValue] = useState("");
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [showConversations, setShowConversations] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
@@ -760,7 +761,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   return (
     <MotionConfig reducedMotion="user">
       <div className="grid h-screen w-screen grid-cols-[200px_minmax(0,1fr)_320px] grid-rows-[72px_1fr_80px] bg-background text-text">
-        <HUDSidebar activeTab={activeTab} onTabChange={setActiveTab} onSettingsClick={() => setShowSettings(true)} />
+        <HUDSidebar activeTab={activeTab} onTabChange={(t) => { if (t === "conversations") setShowConversations(true); else setActiveTab(t); }} onSettingsClick={() => setShowSettings(true)} runtimeStatus={runtimeStatus} />
         <HUDTopBar runtimeStatus={runtimeStatus} systemMetrics={systemMetrics} />
         <Stage messages={messages} />
         <Composer inputValue={inputValue} onInputChange={handleInputChange} onSend={send} onStop={stop} onMic={handleMic} recording={recording} transcribing={transcribing} busy={busy} />
@@ -797,6 +798,18 @@ const idleResolverRef = useRef<(() => void) | null>(null);
           </div>
         )}
       </div>
+      {showConversations && (
+        <div className="fixed inset-0 z-40 flex">
+          <div className="w-80 border-r border-border bg-surface">
+            <ConversationsPanel
+              activeConversationId={activeConversationId}
+              onSelectConversation={(id) => { handleSelectConversation(id); setShowConversations(false); }}
+              onNewConversation={handleNewConversation}
+            />
+          </div>
+          <div className="flex-1" onClick={() => setShowConversations(false)} />
+        </div>
+      )}
     </MotionConfig>
   );
 }
