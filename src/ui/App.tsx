@@ -618,7 +618,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
       runActiveRef.current = false;
       stoppedRef.current = true;
       setOrbState("error");
-      setMessages((p) => [...p, { id: generateId(), role: "error", content: result.error || "Request failed", timestamp: Date.now() }]);
+      setMessages((p) => [...p, { id: generateId(), role: "error", content: (result as any).error || "Request failed", timestamp: Date.now() }]);
       return;
     }
     if (result.success && result.conversationId && result.conversationId !== activeConversationId) {

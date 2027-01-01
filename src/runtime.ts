@@ -22,6 +22,23 @@ const model = process.argv[4];
 let apiKey = process.argv[5] || undefined;
 const port = process.parentPort;
 
+const pendingApprovals = new Map<string, (allow: boolean) => void>();
+let approvalSeq = 0;
+
+function requestApproval(toolName: string, args: unknown): Promise<boolean> {
+  return new Promise((resolve) => {
+    const id = String(++approvalSeq);
+    pendingApprovals.set(id, resolve);
+    port?.postMessage({ type: "approval-request", id, toolName, args });
+    setTimeout(() => {
+      if (pendingApprovals.has(id)) {
+        pendingApprovals.delete(id);
+        resolve(false);
+      }
+    }, 60000);
+  });
+}
+
 const systemInfo = defineTool({
   name: "get_system_info",
   description: "Read this computer's RAM, CPU core count and uptime.",
@@ -33,6 +50,24 @@ const systemInfo = defineTool({
     cpus: os.cpus().length,
     uptimeSeconds: os.uptime(),
   }),
+});
+
+const ALLOWED_APPS = new Set(["notepad", "calculator"]);
+
+const openApplication = defineTool({
+  name: "open_application",
+  description: "Open one of the allowed applications: notepad or calculator.",
+  parameters: z.object({
+    app: z.enum(["notepad", "calculator"]),
+  }),
+  requiresApproval: true,
+  execute: async ({ app }: { app: string }) => {
+    if (!ALLOWED_APPS.has(app)) return { success: false, error: `Unknown app: ${app}` };
+    const { spawn } = await import("node:child_process");
+    const child = spawn(app, [], { detached: true, stdio: "ignore" });
+    child.on("error", (e) => { throw new Error(`Failed to start ${app}: ${e.message}`); });
+    return { success: true, result: `Started ${app}` };
+  },
 });
 
 const sessionCache = new Map<string, ReturnType<typeof createSession>>();
@@ -114,6 +149,14 @@ emitSystemMetrics();
 send({ type: "runtime-status", status: "connected" });
 
 port.on("message", async ({ data }) => {
+  if (data.type === "approval-response") {
+    const resolve = pendingApprovals.get(data.id);
+    if (resolve) {
+      pendingApprovals.delete(data.id);
+      resolve(data.decision === "allow");
+    }
+    return;
+  }
   if (data.type === "set-api-key") {
     if (typeof data.apiKey === "string") {
       apiKey = data.apiKey;
@@ -140,11 +183,11 @@ port.on("message", async ({ data }) => {
     const agent = defineAgent({
       name: "JARVIS",
       model,
-      tools: [systemInfo],
+      tools: [systemInfo, openApplication],
       instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it.",
     });
     const session = getSession(conversationId);
-    for await (const event of runAgentStream(client, agent, text, { session, signal: abort.signal })) {
+    for await (const event of runAgentStream(client, agent, text, { session, signal: abort.signal, onApprovalRequest: (info) => requestApproval(info.toolName, info.args) })) {
       failed ||= event.type === "run-failed";
       switch (event.type) {
         case "text-delta":
