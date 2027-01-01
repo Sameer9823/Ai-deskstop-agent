@@ -1,12 +1,11 @@
 import { app, BrowserWindow, ipcMain, utilityProcess, safeStorage } from "electron";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { checkAutomationEnabled } from "./shared/permissions";
 import { runPowerShell } from "./shared/windowPowerShell";
 import { listWindows, switchWindow } from "./shared/windowTools";
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = __dirname;
 
 const PROVIDERS = ["openai", "anthropic", "google", "groq", "ollama"] as const;
 type Provider = typeof PROVIDERS[number];
