@@ -30,10 +30,11 @@ export class ApprovalManager {
     return this._currentId;
   }
 
-  request(toolName: string, args: unknown): Promise<boolean> {
+  request(toolName: string, args: unknown, onId?: (id: string) => void): Promise<boolean> {
     return new Promise((resolve) => {
       const id = String(++this.seq);
       this._currentId = id;
+      onId?.(id);
       const timer = setTimeout(() => {
         const p = this.pending.get(id);
         if (!p) return;

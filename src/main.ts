@@ -30,7 +30,9 @@ function saveAutomationDisabled(disabled: boolean): void {
 
 let automationDisabled = loadAutomationDisabled();
 
-const pendingApprovals = new Map<string, { tool: string; args: unknown; createdAt: number }>();
+import { ApprovalStore } from "./shared/approvalStore";
+
+const pendingApprovals = new ApprovalStore();
 
 function recordAudit(id: string | undefined, tool: string, args: unknown, decision: string, result: string): void {
   appendAudit(id, tool, args, decision, result);
@@ -190,11 +192,11 @@ app.whenReady().then(async () => {
     p.on("message", async (m) => {
       if (!win.isDestroyed()) win.webContents.send("event", m);
       if (m && typeof m === "object" && m.type === "approval-request" && m.id && m.toolName) {
-        pendingApprovals.set(String(m.id), { tool: m.toolName, args: m.args, createdAt: Date.now() });
+        pendingApprovals.add(String(m.id), m.toolName, m.args);
         recordAudit(m.id, m.toolName, m.args, "request", "awaiting user");
       }
       if (m && typeof m === "object" && m.type === "approval-result" && m.id) {
-        const pending = pendingApprovals.get(String(m.id));
+        const pending = pendingApprovals.recordResult(String(m.id));
         if (pending) {
           recordAudit(m.id, pending.tool, pending.args, "launched", m.success ? String(m.result) : String(m.result));
         }
@@ -202,9 +204,10 @@ app.whenReady().then(async () => {
       if (m && typeof m === "object" && m.type === "approval-closed" && m.id) {
         const pending = pendingApprovals.get(String(m.id));
         if (pending) {
-          pendingApprovals.delete(String(m.id));
-          if (m.decision === "timeout" || m.decision === "cancelled") {
-            recordAudit(m.id, pending.tool, pending.args, m.decision, "closed");
+          if (pendingApprovals.finalize(String(m.id), m.decision as "allow" | "deny" | "timeout" | "cancelled")) {
+            if (m.decision === "timeout" || m.decision === "cancelled") {
+              recordAudit(m.id, pending.tool, pending.args, m.decision, "closed");
+            }
           }
         }
       }
@@ -506,14 +509,12 @@ await launchRuntime();
   ipcMain.handle("approval:respond", async (_e, id: unknown, decision: unknown) => {
     if (typeof id !== "string") return { success: false };
     if (typeof decision !== "string" || (decision !== "allow" && decision !== "deny")) return { success: false };
-    const pending = pendingApprovals.get(id);
-    if (pending) {
-      pendingApprovals.delete(id);
-      recordAudit(id, pending.tool, pending.args, decision, "done");
-    } else {
-      // Unknown/reused ID: record nothing (reused request ID ignored)
+    if (!pendingApprovals.respond(id, decision as "allow" | "deny")) {
+      // Unknown/reused ID or second response: ignored
       return { success: false };
     }
+    const pending = pendingApprovals.get(id)!;
+    recordAudit(id, pending.tool, pending.args, decision, "done");
     const rt = runtimeProcess;
     if (!rt) return { success: false };
     rt.postMessage({ type: "approval-response", id, decision });

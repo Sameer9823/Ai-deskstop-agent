@@ -27,6 +27,8 @@ const port = process.parentPort;
 
 const approvalManager = new ApprovalManager((msg) => port?.postMessage(msg));
 
+let executeApprovalId: string | null = null;
+
 const systemInfo = defineTool({
   name: "get_system_info",
   description: "Read this computer's RAM, CPU core count and uptime.",
@@ -53,7 +55,8 @@ const openApplication = defineTool({
   execute: async ({ app }: { app: string }) => {
     if (automationDisabled) return { success: false, error: "Automation disabled" };
     const result = await runOpenApp(app, true, !automationDisabled, ((exe: string, args: string[], opts: any) => spawn(exe, args, opts)) as any);
-    port?.postMessage({ type: "approval-result", id: approvalManager.currentId, success: result.success, result: result.success ? result.result : result.error });
+    port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? result.result : result.error });
+    executeApprovalId = null;
     return result;
   },
 });
@@ -130,7 +133,8 @@ function emitSystemMetrics() {
   });
 }
 
-setInterval(emitSystemMetrics, 5000);
+const metricsInterval = setInterval(emitSystemMetrics, 5000);
+metricsInterval.unref();
 emitSystemMetrics();
 
 // Signal that runtime is ready
@@ -179,7 +183,7 @@ port.on("message", async ({ data }) => {
       instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it.",
     });
     const session = getSession(conversationId);
-    for await (const event of runAgentStream(client, agent, text, { session, signal: abort.signal, onApprovalRequest: (info) => approvalManager.request(info.toolName, info.args) })) {
+    for await (const event of runAgentStream(client, agent, text, { session, signal: abort.signal, onApprovalRequest: (info) => approvalManager.request(info.toolName, info.args, (id) => { executeApprovalId = id; }) })) {
       failed ||= event.type === "run-failed";
       switch (event.type) {
         case "text-delta":
