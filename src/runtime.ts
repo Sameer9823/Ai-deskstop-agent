@@ -16,6 +16,7 @@ import {
   ollama,
 } from "samai-sdk";
 import { runOpenApp } from "./shared/openApp";
+import { ApprovalManager } from "./shared/approvals";
 
 const providers = { openai, anthropic, google, groq, ollama };
 const sessionsDir = process.argv[2];
@@ -24,22 +25,7 @@ const model = process.argv[4];
 let apiKey = process.argv[5] || undefined;
 const port = process.parentPort;
 
-const pendingApprovals = new Map<string, (allow: boolean) => void>();
-let approvalSeq = 0;
-
-function requestApproval(toolName: string, args: unknown): Promise<boolean> {
-  return new Promise((resolve) => {
-    const id = String(++approvalSeq);
-    pendingApprovals.set(id, resolve);
-    port?.postMessage({ type: "approval-request", id, toolName, args });
-    setTimeout(() => {
-      if (pendingApprovals.has(id)) {
-        pendingApprovals.delete(id);
-        resolve(false);
-      }
-    }, 60000);
-  });
-}
+const approvalManager = new ApprovalManager((msg) => port?.postMessage(msg));
 
 const systemInfo = defineTool({
   name: "get_system_info",
@@ -66,7 +52,9 @@ const openApplication = defineTool({
   requiresApproval: true,
   execute: async ({ app }: { app: string }) => {
     if (automationDisabled) return { success: false, error: "Automation disabled" };
-    return runOpenApp(app, true, !automationDisabled, ((exe: string, args: string[], opts: any) => spawn(exe, args, opts)) as any);
+    const result = await runOpenApp(app, true, !automationDisabled, ((exe: string, args: string[], opts: any) => spawn(exe, args, opts)) as any);
+    port?.postMessage({ type: "approval-result", id: approvalManager.currentId, success: result.success, result: result.success ? result.result : result.error });
+    return result;
   },
 });
 
@@ -150,11 +138,7 @@ send({ type: "runtime-status", status: "connected" });
 
 port.on("message", async ({ data }) => {
   if (data.type === "approval-response") {
-    const resolve = pendingApprovals.get(data.id);
-    if (resolve) {
-      pendingApprovals.delete(data.id);
-      resolve(data.decision === "allow");
-    }
+    approvalManager.respond(data.id, data.decision);
     return;
   }
   if (data.type === "set-api-key") {
@@ -165,11 +149,11 @@ port.on("message", async ({ data }) => {
   }
   if (data.type === "set-automation") {
     automationDisabled = data.disabled === true;
+    if (automationDisabled) approvalManager.denyAll("disabled");
     return;
   }
   if (data.type === "stop") {
-    for (const resolve of pendingApprovals.values()) resolve(false);
-    pendingApprovals.clear();
+    approvalManager.denyAll("cancelled");
     abort?.abort();
     return;
   }
@@ -195,7 +179,7 @@ port.on("message", async ({ data }) => {
       instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it.",
     });
     const session = getSession(conversationId);
-    for await (const event of runAgentStream(client, agent, text, { session, signal: abort.signal, onApprovalRequest: (info) => requestApproval(info.toolName, info.args) })) {
+    for await (const event of runAgentStream(client, agent, text, { session, signal: abort.signal, onApprovalRequest: (info) => approvalManager.request(info.toolName, info.args) })) {
       failed ||= event.type === "run-failed";
       switch (event.type) {
         case "text-delta":

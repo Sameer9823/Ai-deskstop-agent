@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { APPROVAL_TIMEOUT_MS, ALLOWED_APPS, checkAutomationEnabled, resolveRequest, timedOut, validateApp } from "./src/shared/permissions.ts";
 import { runOpenApp } from "./src/shared/openApp.ts";
+import { ApprovalManager } from "./src/shared/approvals.ts";
 
 function makeSpawn() {
   const calls = [];
@@ -67,6 +68,56 @@ async function testUnknownAppRejected() {
   console.log("PASS unknown app rejected");
 }
 
+async function testApprovalClosedOnStop() {
+  const sent = [];
+  const am = new ApprovalManager((m) => sent.push(m));
+  const p = am.request("open_application", { app: "notepad" });
+  assert.strictEqual(sent[0].type, "approval-request");
+  assert.strictEqual(am.denyAll("cancelled"), 1);
+  const allowed = await p;
+  assert.strictEqual(allowed, false);
+  const closed = sent.find((m) => m.type === "approval-closed");
+  assert.strictEqual(closed.decision, "cancelled");
+  console.log("PASS approval-closed on stop/cancel");
+}
+
+async function testApprovalDisabledDeniesAll() {
+  const sent = [];
+  const am = new ApprovalManager((m) => sent.push(m));
+  const p1 = am.request("open_application", { app: "notepad" });
+  const p2 = am.request("open_application", { app: "calculator" });
+  assert.strictEqual(am.denyAll("disabled"), 2);
+  assert.strictEqual(await p1, false);
+  assert.strictEqual(await p2, false);
+  const closed = sent.filter((m) => m.type === "approval-closed");
+  assert.strictEqual(closed.length, 2);
+  assert.ok(closed.every((m) => m.decision === "cancelled"));
+  console.log("PASS disable denies all pending");
+}
+
+async function testApproveAllowsAndClosed() {
+  const sent = [];
+  const am = new ApprovalManager((m) => sent.push(m));
+  const p = am.request("open_application", { app: "notepad" });
+  const id = sent[0].id;
+  assert.strictEqual(am.respond(id, "allow"), true);
+  assert.strictEqual(await p, true);
+  const closed = sent.find((m) => m.type === "approval-closed");
+  assert.strictEqual(closed.decision, "allow");
+  console.log("PASS approve resolves allow");
+}
+
+async function testReusedRespondIgnored() {
+  const sent = [];
+  const am = new ApprovalManager((m) => sent.push(m));
+  const p = am.request("open_application", { app: "notepad" });
+  const id = sent[0].id;
+  assert.strictEqual(am.respond(id, "allow"), true);
+  assert.strictEqual(am.respond(id, "deny"), false);
+  assert.strictEqual(await p, true);
+  console.log("PASS reused approval id ignored");
+}
+
 async function main() {
   await testDenySpawnsNothing();
   await testAllowSpawnsOnce();
@@ -74,6 +125,10 @@ async function main() {
   await testDisabledBlocks();
   await testReusedIdIgnored();
   await testUnknownAppRejected();
+  await testApprovalClosedOnStop();
+  await testApprovalDisabledDeniesAll();
+  await testApproveAllowsAndClosed();
+  await testReusedRespondIgnored();
   console.log("All phase 4a tests passed");
 }
 main().catch((e) => { console.error(e); process.exit(1); });

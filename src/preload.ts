@@ -83,6 +83,8 @@ contextBridge.exposeInMainWorld("jarvis", {
     getConfig: () => ipcRenderer.invoke("settings:get-config") as Promise<ConfigResult>,
     update: (settings: { provider?: string; model?: string }) => ipcRenderer.invoke("settings:update", settings) as Promise<ApiKeyResult>,
     get: () => ipcRenderer.invoke("settings:get") as Promise<{ success: boolean; settings: { provider: Provider; model: string } }>,
+    getAutomation: () => ipcRenderer.invoke("settings:get-automation") as Promise<{ success: boolean; disabled: boolean }>,
+    setAutomation: (disabled: boolean) => ipcRenderer.invoke("settings:set-automation", disabled) as Promise<{ success: boolean }>,
   },
   voice: {
     transcribe: (audioBase64: string, filename?: string) => ipcRenderer.invoke("voice:transcribe", audioBase64, filename),
