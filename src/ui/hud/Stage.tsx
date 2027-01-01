@@ -1,7 +1,13 @@
+import bg from "../../../assets/background.jpg";
+import robot from "../../../assets/robot.png";
+
 export function Stage({ messages }: { messages: import("@/shared/types").Message[] }) {
   const showRobot = messages.length === 0;
   return (
     <main className="col-start-2 row-start-2 relative overflow-hidden bg-background">
+      <img src={bg} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      <div className="absolute inset-0 bg-background/40" />
+      <img src={robot} alt="JARVIS" className={`absolute left-1/2 top-1/2 z-0 h-48 w-48 -translate-x-1/2 -translate-y-1/2 object-contain ${showRobot ? "opacity-100" : "opacity-20"}`} />
       <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-96 w-96 -translate-x-1/2 -translate-y-1/2">
         <div className="absolute inset-0 rounded-full border border-primary/40" />
         <div className="absolute inset-6 rounded-full border border-primary/25" />
