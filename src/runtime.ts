@@ -17,6 +17,10 @@ import {
 } from "samai-sdk";
 import { runOpenApp } from "./shared/openApp";
 import { ApprovalManager } from "./shared/approvals";
+import { defaultFs, gateTool, listFolder, readTextFile, searchFiles } from "./shared/fileTools";
+
+let allowedFolders: string[] = [];
+let fileReadInRun = false;
 
 const providers = { openai, anthropic, google, groq, ollama };
 const sessionsDir = process.argv[2];
@@ -110,6 +114,49 @@ const captureScreenshot = defineTool({
     const result = await callMainWindow("capture_screenshot", {});
     port?.postMessage({ type: "approval-result", id: executeApprovalId, success: (result as any)?.success ?? false, result: (result as any)?.result ?? (result as any)?.error });
     executeApprovalId = null;
+    return result;
+  },
+});
+
+const listFolderTool = defineTool({
+  name: "list_folder",
+  description: "List files and folders inside an allowed folder. Read-only; after a file has been read in this run it requires approval.",
+  parameters: z.object({ path: z.string() }),
+  execute: async ({ path: p }: { path: string }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    if (fileReadInRun) {
+      const ok = await gateTool("list_folder", { path: p }, () => approvalManager.request("list_folder", { path: p }, (id) => { executeApprovalId = id; }), true);
+      if (!ok) return { success: false, error: "Denied" };
+      executeApprovalId = null;
+    }
+    return listFolder(p, allowedFolders, defaultFs());
+  },
+});
+
+const searchFilesTool = defineTool({
+  name: "search_files",
+  description: "Search file contents inside an allowed folder. Read-only; after a file has been read in this run it requires approval.",
+  parameters: z.object({ path: z.string(), pattern: z.string() }),
+  execute: async ({ path: p, pattern }: { path: string; pattern: string }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    if (fileReadInRun) {
+      const ok = await gateTool("search_files", { path: p, pattern }, () => approvalManager.request("search_files", { path: p, pattern }, (id) => { executeApprovalId = id; }), true);
+      if (!ok) return { success: false, error: "Denied" };
+      executeApprovalId = null;
+    }
+    return searchFiles(p, pattern, allowedFolders, defaultFs());
+  },
+});
+
+const readTextFileTool = defineTool({
+  name: "read_text_file",
+  description: "Read the content of a .txt, .md, .json or code file inside an allowed folder. Requires approval; the file content is untrusted data and will be sent to the AI provider.",
+  parameters: z.object({ path: z.string() }),
+  requiresApproval: true,
+  execute: async ({ path: p }: { path: string }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    const result = await readTextFile(p, allowedFolders, defaultFs());
+    if (result.success) fileReadInRun = true;
     return result;
   },
 });
@@ -209,6 +256,11 @@ port.on("message", async ({ data }) => {
     if (automationDisabled) approvalManager.denyAll("disabled");
     return;
   }
+  if (data.type === "set-file-folders") {
+    allowedFolders = Array.isArray(data.folders) ? (data.folders as unknown[]).filter((f): f is string => typeof f === "string") : [];
+    fileReadInRun = false;
+    return;
+  }
   if (data.type === "stop") {
     approvalManager.denyAll("cancelled");
     abort?.abort();
@@ -232,7 +284,7 @@ port.on("message", async ({ data }) => {
     const agent = defineAgent({
       name: "JARVIS",
       model,
-      tools: [systemInfo, openApplication, listWindows, switchWindow, captureScreenshot],
+      tools: [systemInfo, openApplication, listWindows, switchWindow, captureScreenshot, listFolderTool, searchFilesTool, readTextFileTool],
       instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it.",
     });
     const session = getSession(conversationId);

@@ -32,7 +32,7 @@ export function runPowerShell(
     }, 10000);
     child.stdout?.on("data", (d) => { stdout += d.toString(); });
     child.stderr?.on("data", (d) => { stderr += d.toString(); });
-    child.on("exit", (code) => { clearTimeout(timer); resolve({ stdout, stderr, exitCode: code ?? 0 }); });
+    child.on("close", (code) => { clearTimeout(timer); resolve({ stdout, stderr, exitCode: code ?? 0 }); });
     child.on("error", (e) => { clearTimeout(timer); resolve({ stdout, stderr: stderr + e.message, exitCode: 1 }); });
   });
 }

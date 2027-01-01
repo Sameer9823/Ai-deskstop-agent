@@ -62,9 +62,9 @@ async function testSpawnArgsAndEnv() {
     const child = {
       stdout, stderr,
       on(ev, cb) { handlers[ev] = cb; return this; },
-      kill() { setTimeout(() => handlers.exit && handlers.exit(0), 0); },
+      kill() { setTimeout(() => handlers.close && handlers.close(0), 0); },
     };
-    setImmediate(() => handlers.exit && handlers.exit(0));
+    setImmediate(() => handlers.close && handlers.close(0));
     return child;
   };
   const res = await runPowerShell("script", { JARVIS_HWND: "123" }, fakeSpawn);
@@ -78,6 +78,27 @@ async function testSpawnArgsAndEnv() {
   assert.strictEqual(calls[0].args[3], Buffer.from("script", "utf16le").toString("base64"));
   assert.strictEqual(calls[0].opts.env.JARVIS_HWND, "123");
   console.log("PASS spawn exact executable/args/env");
+}
+
+async function testResolvesOnCloseNotExit() {
+  let resolveFn;
+  const fakeSpawn = (cmd, args, opts) => {
+    const stdout = Readable.from(["partial"]);
+    const stderr = Readable.from([]);
+    const handlers = {};
+    const child = {
+      stdout, stderr,
+      on(ev, cb) { handlers[ev] = cb; return this; },
+      kill() {},
+    };
+    // old implementation resolved on "exit"; ensure we wait for "close" and use its code
+    setImmediate(() => handlers.exit && handlers.exit(0));
+    setImmediate(() => handlers.close && handlers.close(3));
+    return child;
+  };
+  const res = await runPowerShell("x", {}, fakeSpawn);
+  assert.strictEqual(res.exitCode, 3, "should resolve on close with code 3, not exit code 0");
+  console.log("PASS resolves on close not exit");
 }
 
 async function testEncodedCommand() {
@@ -95,6 +116,7 @@ async function main() {
   await testListWindows();
   await testScreenshotNoImageData();
   await testSpawnArgsAndEnv();
+  await testResolvesOnCloseNotExit();
   await testEncodedCommand();
   if (process.platform === "win32") {
     const res = await runPowerShell(LIST_SCRIPT, {});

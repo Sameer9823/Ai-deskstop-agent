@@ -81,10 +81,13 @@ declare global {
         setApiKey: (provider: Provider, key: string) => Promise<{ success: boolean; error?: string }>;
         deleteApiKey: (provider: Provider) => Promise<{ success: boolean; error?: string }>;
         getConfig: () => Promise<{ success: boolean; config?: Record<Provider, { hasKey: boolean }>; error?: string }>;
-        update: (settings: { provider?: string; model?: string }) => Promise<{ success: boolean; error?: string }>;
-        get: () => Promise<{ success: boolean; settings: { provider: Provider; model: string } }>;
+        update: (settings: { provider?: string; model?: string; allowedFolders?: string[] }) => Promise<{ success: boolean; error?: string }>;
+        get: () => Promise<{ success: boolean; settings: { provider: Provider; model: string; allowedFolders: string[] } }>;
         getAutomation: () => Promise<{ success: boolean; disabled: boolean }>;
         setAutomation: (disabled: boolean) => Promise<{ success: boolean }>;
+        allowedFolders: () => Promise<{ success: boolean; settings: { provider: Provider; model: string; allowedFolders: string[] } }>;
+        addAllowedFolder: () => Promise<{ success: boolean; canceled?: boolean; folder?: string; error?: string }>;
+        removeAllowedFolder: (folder: string) => Promise<{ success: boolean; error?: string }>;
       };
       voice: {
       transcribe: (audioBase64: string, filename?: string) => Promise<{ success: boolean; text?: string; error?: string }>;
@@ -698,10 +701,10 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   };
 
   const handleSaveSettings = async (newSettings: Settings) => {
-    setSettings(newSettings);
+    setSettings({ ...newSettings, allowedFolders: settings.allowedFolders });
     setShowSettings(false);
     try {
-      await window.jarvis.settings.update(newSettings);
+      await window.jarvis.settings.update({ provider: newSettings.provider, model: newSettings.model });
       // Send API key to runtime
       const keyResult = await window.jarvis.settings.getApiKey(newSettings.provider);
       if (keyResult.success && keyResult.hasKey) {
