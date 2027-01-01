@@ -32,11 +32,15 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
   const [keyStatus, setKeyStatus] = useState<{ hasKey: boolean; loading: boolean }>({ hasKey: false, loading: true });
   const [keyError, setKeyError] = useState<string | null>(null);
   const [automationDisabled, setAutomationDisabled] = useState(false);
+  const [wakeWordEnabled, setWakeWordEnabled] = useState(false);
   const [allowedFolders, setAllowedFolders] = useState<string[]>([]);
 
   useEffect(() => {
     window.jarvis.settings.allowedFolders().then((r) => {
       if (r.success && r.settings) setAllowedFolders(r.settings.allowedFolders || []);
+    }).catch(() => {});
+    window.jarvis.settings.getWakeWord().then((r) => {
+      if (r.success) setWakeWordEnabled(r.enabled);
     }).catch(() => {});
   }, [isOpen]);
 
@@ -69,6 +73,21 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
       await window.jarvis.settings.setAutomation(next);
     } catch {
       setAutomationDisabled(!next);
+    }
+  };
+
+  const toggleWakeWord = async () => {
+    const next = !wakeWordEnabled;
+    setWakeWordEnabled(next);
+    try {
+      const result = await window.jarvis.settings.setWakeWord(next);
+      if (!result.success) {
+        setWakeWordEnabled(!next);
+        setKeyError(result.error || "Failed to update wake word setting");
+      }
+    } catch {
+      setWakeWordEnabled(!next);
+      setKeyError("Failed to update wake word setting");
     }
   };
 
@@ -150,7 +169,7 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
     if (result.success) {
       onSave(result.data);
       try {
-        await window.jarvis.settings.update({ provider: result.data.provider, model: result.data.model });
+        await window.jarvis.settings.update({ provider: result.data.provider, model: result.data.model, allowedFolders: result.data.allowedFolders, wakeWordEnabled: result.data.wakeWordEnabled });
       } catch (err) {
         setKeyError(err instanceof Error ? err.message : "Failed to update settings");
       }
@@ -225,7 +244,7 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <Label className="flex items-center gap-2 mb-0">
+                <Label className="mb-0">
                   <Key className="h-4 w-4" />
                   <span>API Key for {settings.provider.charAt(0).toUpperCase() + settings.provider.slice(1)}</span>
                 </Label>
@@ -288,6 +307,25 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
               </div>
               <p className="text-xs text-cyan-600">
                 When enabled, tool execution is blocked and pending approvals are denied. This persists across restarts.
+              </p>
+            </div>
+
+            <Separator />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="mb-0">Wake word ("Hey JARVIS")</Label>
+                <input
+                  type="checkbox"
+                  checked={wakeWordEnabled}
+                  onChange={toggleWakeWord}
+                  aria-label="Enable wake word"
+                  className="h-4 w-4"
+                />
+              </div>
+              <p className="text-xs text-cyan-600">
+                When enabled, JARVIS listens continuously for "Hey JARVIS" using the Web Speech API.
+                This sends audio to Google for recognition. For a fully local wake word, a licensed engine like Porcupine would be required.
               </p>
             </div>
 

@@ -24,6 +24,7 @@ import {
 } from "./components";
 import "../ui.css";
 import { useVoice } from "./useVoice";
+import { useWakeWord } from "./useWakeWord";
 import { cn, formatTime, generateId } from "@/shared/utils";
 import type { OrbState, RuntimeStatus, Message, ToolActivity, AgentState, SystemMetrics, Event } from "@/shared/types";
 import type { Settings } from "@/shared/settings";
@@ -58,13 +59,15 @@ declare global {
         setApiKey: (provider: Provider, key: string) => Promise<{ success: boolean; error?: string }>;
         deleteApiKey: (provider: Provider) => Promise<{ success: boolean; error?: string }>;
         getConfig: () => Promise<{ success: boolean; config?: Record<Provider, { hasKey: boolean }>; error?: string }>;
-        update: (settings: { provider?: string; model?: string; allowedFolders?: string[] }) => Promise<{ success: boolean; error?: string }>;
-        get: () => Promise<{ success: boolean; settings: { provider: Provider; model: string; allowedFolders: string[] } }>;
+        update: (settings: { provider?: string; model?: string; allowedFolders?: string[]; wakeWordEnabled?: boolean }) => Promise<{ success: boolean; error?: string }>;
+        get: () => Promise<{ success: boolean; settings: { provider: Provider; model: string; allowedFolders: string[]; wakeWordEnabled: boolean } }>;
         getAutomation: () => Promise<{ success: boolean; disabled: boolean }>;
         setAutomation: (disabled: boolean) => Promise<{ success: boolean }>;
-        allowedFolders: () => Promise<{ success: boolean; settings: { provider: Provider; model: string; allowedFolders: string[] } }>;
+        allowedFolders: () => Promise<{ success: boolean; settings: { provider: Provider; model: string; allowedFolders: string[]; wakeWordEnabled: boolean } }>;
         addAllowedFolder: () => Promise<{ success: boolean; canceled?: boolean; folder?: string; error?: string }>;
         removeAllowedFolder: (folder: string) => Promise<{ success: boolean; error?: string }>;
+        getWakeWord: () => Promise<{ success: boolean; enabled: boolean }>;
+        setWakeWord: (enabled: boolean) => Promise<{ success: boolean; error?: string }>;
       };
       voice: {
         transcribe: (audioBase64: string, filename?: string) => Promise<{ success: boolean; text?: string; error?: string }>;
@@ -111,6 +114,12 @@ function App() {
   const { recording, startRecording, stopRecording } = useVoice();
   const voiceInitiatedRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const handleWakeWordRef = useRef<() => Promise<void>>();
+
+  const { isActive: wakeWordActive, error: wakeWordError } = useWakeWord({
+    enabled: settings.wakeWordEnabled,
+    onWakeWord: () => handleWakeWordRef.current?.(),
+  });
 
   const agentState: AgentState = {
     currentAgent: "JARVIS Orchestrator",
@@ -313,11 +322,48 @@ function App() {
     }
   };
 
+  const handleWakeWord = async () => {
+    handleWakeWordRef.current = handleWakeWord;
+    // If JARVIS is currently speaking, interrupt it
+    if (orbState === "speaking" && audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+      speakReqRef.current++;
+      setOrbState("idle");
+    }
+    // If a run is active, stop it first
+    if (runActiveRef.current) {
+      stop();
+      await new Promise<void>((resolve) => { idleResolverRef.current = resolve; });
+    }
+    // Check mic consent
+    const consent = localStorage.getItem("jarvis-mic-consent");
+    if (!consent) {
+      const ok = window.confirm("Audio will be sent to OpenAI for transcription. Continue?");
+      if (!ok) return;
+      localStorage.setItem("jarvis-mic-consent", "1");
+    }
+    try {
+      const base64 = await startRecording();
+      if (!base64) return;
+      setTranscribing(true);
+      const res = await window.jarvis.voice.transcribe(base64, "audio.webm");
+      if (!res.success || !res.text) { setMessages((p) => [...p, { id: generateId(), role: "error", content: res.error || "Transcription failed", timestamp: Date.now() }]); return; }
+      voiceInitiatedRef.current = true;
+      runTextRef.current = "";
+      send(res.text);
+    } catch (e: any) {
+      setMessages((p) => [...p, { id: generateId(), role: "error", content: e?.message || "Mic error", timestamp: Date.now() }]);
+    } finally {
+      setTranscribing(false);
+    }
+  };
+
   const handleSaveSettings = async (newSettings: Settings) => {
     setSettings({ ...newSettings, allowedFolders: settings.allowedFolders });
     setShowSettings(false);
     try {
-      await window.jarvis.settings.update({ provider: newSettings.provider, model: newSettings.model });
+      await window.jarvis.settings.update({ provider: newSettings.provider, model: newSettings.model, allowedFolders: newSettings.allowedFolders, wakeWordEnabled: newSettings.wakeWordEnabled });
       const keyResult = await window.jarvis.settings.getApiKey(newSettings.provider);
       if (keyResult.success && keyResult.hasKey) {
         // The runtime will get the key via its own getApiKeyForRuntime

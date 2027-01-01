@@ -6,6 +6,7 @@ export const SettingsSchema = z.object({
   provider: ProviderSchema.default("openai"),
   model: z.string().default(""),
   allowedFolders: z.array(z.string()).default([]),
+  wakeWordEnabled: z.boolean().default(false),
   // API keys are stored encrypted in main process, not in this config
 });
 
@@ -16,6 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   provider: "openai",
   model: "",
   allowedFolders: [],
+  wakeWordEnabled: false,
 };
 
 export const PROVIDER_MODELS: Record<Provider, string[]> = {

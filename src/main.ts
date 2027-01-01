@@ -134,8 +134,8 @@ async function getApiKeyForRuntime(provider: Provider): Promise<string | undefin
   return undefined;
 }
 
-function loadSettings(): { provider: Provider; model: string; allowedFolders: string[] } {
-  const defaults = { provider: "openai" as Provider, model: "", allowedFolders: [] as string[] };
+function loadSettings(): { provider: Provider; model: string; allowedFolders: string[]; wakeWordEnabled: boolean } {
+  const defaults = { provider: "openai" as Provider, model: "", allowedFolders: [] as string[], wakeWordEnabled: false };
   try {
     if (fs.existsSync(SETTINGS_FILE)) {
       const data = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf-8"));
@@ -144,19 +144,20 @@ function loadSettings(): { provider: Provider; model: string; allowedFolders: st
       const allowedFolders = Array.isArray(data.allowedFolders)
         ? data.allowedFolders.filter((f: unknown) => typeof f === "string")
         : [];
-      return { provider, model, allowedFolders };
+      const wakeWordEnabled = typeof data.wakeWordEnabled === "boolean" ? data.wakeWordEnabled : false;
+      return { provider, model, allowedFolders, wakeWordEnabled };
     }
   } catch {}
   // Fallback to environment variables
   const envProvider = process.env.JARVIS_PROVIDER;
   const envModel = process.env.JARVIS_MODEL;
   if (envProvider && validateProvider(envProvider)) {
-    return { provider: envProvider, model: envModel || "", allowedFolders: [] };
+    return { provider: envProvider, model: envModel || "", allowedFolders: [], wakeWordEnabled: false };
   }
   return defaults;
 }
 
-function saveSettings(settings: { provider: Provider; model: string; allowedFolders: string[] }): void {
+function saveSettings(settings: { provider: Provider; model: string; allowedFolders: string[]; wakeWordEnabled: boolean }): void {
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
 }
 
@@ -408,12 +409,13 @@ await launchRuntime();
 
   ipcMain.handle("settings:update", async (_e, settings: unknown) => {
     if (typeof settings !== "object" || settings === null) return { success: false, error: "Invalid settings" };
-    const { provider, model, allowedFolders } = settings as { provider?: string; model?: string; allowedFolders?: string[] };
+    const { provider, model, allowedFolders, wakeWordEnabled } = settings as { provider?: string; model?: string; allowedFolders?: string[]; wakeWordEnabled?: boolean };
     if (provider !== undefined && validateProvider(provider)) currentSettings.provider = provider;
     if (model !== undefined && typeof model === "string") currentSettings.model = model;
     if (allowedFolders !== undefined && Array.isArray(allowedFolders)) {
       currentSettings.allowedFolders = allowedFolders.filter((f: unknown) => typeof f === "string");
     }
+    if (wakeWordEnabled !== undefined && typeof wakeWordEnabled === "boolean") currentSettings.wakeWordEnabled = wakeWordEnabled;
     saveSettings(currentSettings);
     await restartRuntime();
     return { success: true };
@@ -421,6 +423,21 @@ await launchRuntime();
 
   ipcMain.handle("settings:get", async () => {
     return { success: true, settings: currentSettings };
+  });
+
+  ipcMain.handle("settings:get-wake-word", async () => {
+    return { success: true, enabled: currentSettings.wakeWordEnabled };
+  });
+
+  ipcMain.handle("settings:set-wake-word", async (_e, enabled: unknown) => {
+    if (typeof enabled !== "boolean") return { success: false, error: "Invalid value" };
+    currentSettings.wakeWordEnabled = enabled;
+    saveSettings(currentSettings);
+    // Notify runtime to start/stop wake word listening
+    if (runtimeProcess) {
+      runtimeProcess.postMessage({ type: "set-wake-word", enabled });
+    }
+    return { success: true };
   });
 
   ipcMain.handle("settings:add-allowed-folder", async () => {
