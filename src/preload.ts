@@ -97,6 +97,7 @@ contextBridge.exposeInMainWorld("jarvis", {
     respond: (id: string, decision: "allow" | "deny") => ipcRenderer.invoke("approval:respond", id, decision),
   },
   conversations: {
+    list: () => ipcRenderer.invoke("conversations:list") as Promise<any>,
     create: (title: string) => ipcRenderer.invoke("conversations:create", title) as Promise<CreateResult>,
     get: (sessionId: string) => ipcRenderer.invoke("conversations:get", sessionId) as Promise<GetResult>,
     update: (sessionId: string, updates: { title?: string }) => ipcRenderer.invoke("conversations:update", sessionId, updates) as Promise<UpdateResult>,
