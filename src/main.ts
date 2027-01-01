@@ -602,6 +602,7 @@ await launchRuntime();
     let targetConversationId = conversationId;
     if (!targetConversationId) {
       // Create a new conversation on first message
+      ensureConversationsDir();
       const sessionId = randomUUID();
       const now = Date.now();
       const conversation = {

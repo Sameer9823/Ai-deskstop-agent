@@ -1,33 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig, motion, AnimatePresence } from "framer-motion";
-import {
-  Send,
-  MicOff,
-  Cpu,
-  HardDrive,
-  Activity,
-  Shield,
-  Settings as SettingsIcon,
-  Home,
-  MessageSquare,
-  LayoutDashboard,
-  FileText,
-  BrainCircuit,
-  Database,
-  History,
-  X,
-  ChevronLeft,
-  ChevronRight,
-  CheckCircle,
-  AlertCircle,
-  Loader2,
-  Terminal,
-  Zap,
-  Monitor,
-  Sparkles,
-  MoreHorizontal,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { Sidebar as HUDSidebar } from "./hud/Sidebar";
 import { TopBar as HUDTopBar } from "./hud/TopBar";
 import { Stage } from "./hud/Stage";
@@ -45,8 +19,6 @@ import {
   ScrollArea,
   Separator,
   Badge,
-  Avatar,
-  AvatarFallback,
   SettingsDialog,
   ConversationsPanel,
 } from "./components";
@@ -95,13 +67,13 @@ declare global {
         removeAllowedFolder: (folder: string) => Promise<{ success: boolean; error?: string }>;
       };
       voice: {
-      transcribe: (audioBase64: string, filename?: string) => Promise<{ success: boolean; text?: string; error?: string }>;
-      speak: (text: string) => Promise<{ success: boolean; audioBase64?: string; contentType?: string; error?: string }>;
-    };
-    approval: {
-      respond: (id: string, decision: "allow" | "deny") => Promise<{ success: boolean }>;
-    };
-    conversations: {
+        transcribe: (audioBase64: string, filename?: string) => Promise<{ success: boolean; text?: string; error?: string }>;
+        speak: (text: string) => Promise<{ success: boolean; audioBase64?: string; contentType?: string; error?: string }>;
+      };
+      approval: {
+        respond: (id: string, decision: "allow" | "deny") => Promise<{ success: boolean }>;
+      };
+      conversations: {
         list: () => Promise<{ success: boolean; conversations?: ConversationMetadata[]; error?: string }>;
         create: (title: string) => Promise<{ success: boolean; conversation?: ConversationMetadata; error?: string }>;
         get: (sessionId: string) => Promise<{ success: boolean; conversation?: Conversation; error?: string }>;
@@ -110,382 +82,6 @@ declare global {
       };
     };
   }
-}
-
-const NAV_ITEMS = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, comingSoon: false },
-  { id: "conversations", label: "Conversations", icon: MessageSquare, comingSoon: false },
-  { id: "agents", label: "Agents", icon: BrainCircuit, comingSoon: true },
-  { id: "tools", label: "Tools", icon: Terminal, comingSoon: true },
-  { id: "memory", label: "Memory", icon: Database, comingSoon: true },
-  { id: "history", label: "History", icon: History, comingSoon: true },
-  { id: "settings", label: "Settings", icon: SettingsIcon, comingSoon: false },
-];
-
-const SYSTEM_TOOLS = [
-  { name: "get_system_info", description: "Read system RAM, CPU cores, and uptime", status: "available" as const },
-  { name: "file_read", description: "Read files from allowed directories", status: "coming" as const },
-  { name: "file_write", description: "Write files to allowed directories", status: "coming" as const },
-  { name: "browser_search", description: "Search the web", status: "coming" as const },
-  { name: "browser_navigate", description: "Navigate and extract web content", status: "coming" as const },
-  { name: "app_control", description: "Open/close/switch applications", status: "coming" as const },
-  { name: "screen_capture", description: "Capture and analyze screen", status: "coming" as const },
-  { name: "terminal_exec", description: "Execute PowerShell commands", status: "coming" as const },
-];
-
-function Sidebar({ activeTab, onTabChange, onSettingsClick }: { activeTab: string; onTabChange: (tab: string) => void; onSettingsClick: () => void }) {
-  return (
-    <aside className="flex h-full flex-col border-r border-cyan-900 bg-white/3 backdrop-blur-sm">
-      <div className="flex h-16 items-center justify-between border-b border-cyan-900 px-4">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-400 to-blue-600">
-            <Sparkles className="h-5 w-5 text-white" />
-          </div>
-          <span className="font-semibold text-lg text-cyan-100">JARVIS</span>
-        </div>
-      </div>
-      <ScrollArea className="flex-1 py-3 px-2">
-        <nav className="space-y-1" role="navigation" aria-label="Main navigation">
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => {
-                if (item.id === "settings") {
-                  onSettingsClick();
-                } else if (!item.comingSoon) {
-                  onTabChange(item.id);
-                }
-              }}
-              disabled={item.comingSoon && item.id !== "settings"}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[#030817]",
-                activeTab === item.id
-                  ? "bg-cyan-900/50 text-cyan-100"
-                  : item.comingSoon && item.id !== "settings"
-                  ? "text-cyan-700/50 cursor-not-allowed hover:bg-transparent"
-                  : "text-cyan-400 hover:text-cyan-100 hover:bg-cyan-900/30"
-              )}
-              title={item.comingSoon && item.id !== "settings" ? "Coming later" : undefined}
-            >
-              <item.icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{item.label}</span>
-              {item.comingSoon && item.id !== "settings" && (
-                <Badge variant="outline" className="ml-auto text-xs">Soon</Badge>
-              )}
-            </button>
-          ))}
-        </nav>
-      </ScrollArea>
-      <div className="border-t border-cyan-900 p-3">
-        <div className="flex items-center gap-3 rounded-lg bg-white/5 p-3 text-xs text-cyan-500">
-          <Shield className="h-4 w-4 shrink-0" />
-          <span>Privacy-first • Local-first</span>
-        </div>
-      </div>
-    </aside>
-  );
-}
-
-function TopBar({ runtimeStatus, systemMetrics }: {
-  runtimeStatus: RuntimeStatus;
-  systemMetrics: SystemMetrics | null;
-}) {
-  const [time, setTime] = useState(() => formatTime());
-
-  useEffect(() => {
-    const id = setInterval(() => setTime(formatTime()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  const statusConfig: Record<RuntimeStatus, { color: string; icon: React.ReactNode; label: string }> = {
-    connected: { color: "text-green-400", icon: <CheckCircle className="h-4 w-4" />, label: "Connected" },
-    connecting: { color: "text-yellow-400", icon: <Loader2 className="h-4 w-4 animate-spin" />, label: "Connecting" },
-    disconnected: { color: "text-cyan-600", icon: <Activity className="h-4 w-4" />, label: "Disconnected" },
-    error: { color: "text-red-400", icon: <AlertCircle className="h-4 w-4" />, label: "Error" },
-  };
-
-  const config = statusConfig[runtimeStatus];
-
-  return (
-    <header className="flex h-14 items-center justify-between border-b border-cyan-900 bg-white/3 backdrop-blur-sm px-4">
-      <div className="flex items-center gap-4">
-        <div className="flex items-center gap-2 text-sm font-mono text-cyan-300">
-          {time}
-        </div>
-        <div className="hidden md:flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-900/30">
-          <span className={cn("flex h-2 w-2 rounded-full", config.color)} aria-hidden="true" />
-          <span className={cn("text-xs font-medium", config.color)}>{config.label}</span>
-        </div>
-      </div>
-
-<div className="flex flex-1 items-center justify-center gap-6">
-        {systemMetrics && (
-          <>
-            <div className="flex items-center gap-2 text-xs text-cyan-500">
-              <Cpu className="h-3.5 w-3.5" />
-              <span>{systemMetrics.cpuPercent.toFixed(0)}% CPU</span>
-            </div>
-            <Separator orientation="vertical" className="h-5" />
-            <div className="flex items-center gap-2 text-xs text-cyan-500">
-              <HardDrive className="h-3.5 w-3.5" />
-              <span>{systemMetrics.ramUsedGB.toFixed(1)} / {systemMetrics.ramTotalGB.toFixed(0)} GB RAM</span>
-            </div>
-          </>
-        )}
-      </div>
-
-
-      <div className="flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="icon"
-          disabled
-          aria-label="Microphone (Coming later)"
-          title="Coming later"
-        >
-          <MicOff className="h-5 w-5 text-cyan-600" />
-        </Button>
-        <Badge variant={runtimeStatus === "connected" ? "success" : runtimeStatus === "error" ? "destructive" : "outline"}>
-          {runtimeStatus}
-        </Badge>
-      </div>
-    </header>
-  );
-}
-
-function MessageBubble({ message }: { message: Message }) {
-  const isUser = message.role === "user";
-  const isError = message.role === "error";
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      className={cn("flex gap-3", isUser && "flex-row-reverse")}
-    >
-      {!isUser && (
-        <Avatar className="h-8 w-8 shrink-0 bg-cyan-900/50">
-          <AvatarFallback>
-            <Zap className="h-4 w-4 text-cyan-400" />
-          </AvatarFallback>
-        </Avatar>
-      )}
-      <div
-        className={cn(
-          "max-w-[70%] rounded-2xl px-4 py-2.5",
-          isUser
-            ? "bg-blue-600 text-white rounded-tr-sm"
-            : isError
-            ? "bg-red-900/50 text-red-100 border border-red-800 rounded-tl-sm"
-            : "bg-white/5 text-cyan-100 border border-cyan-800 rounded-tl-sm"
-        )}
-      >
-        <p className="whitespace-pre-wrap text-sm">{message.content}</p>
-      </div>
-      {isUser && (
-        <Avatar className="h-8 w-8 shrink-0 bg-blue-600">
-          <AvatarFallback>
-            <Monitor className="h-4 w-4 text-white" />
-          </AvatarFallback>
-        </Avatar>
-      )}
-    </motion.div>
-  );
-}
-
-function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, onInputChange, onMic, recording, transcribing }: {
-  messages: Message[];
-  orbState: OrbState;
-  onSend: (text: string) => void;
-  onStop: () => void;
-  disabled: boolean;
-  inputValue: string;
-  onInputChange: (value: string) => void;
-  onMic: () => void;
-  recording: boolean;
-  transcribing: boolean;
-}) {
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const scrollAreaRef = useRef<HTMLDivElement>(null);
-
-  const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    scrollAreaRef.current?.scrollTo({ top: scrollAreaRef.current.scrollHeight, behavior: "smooth" });
-  }, []);
-
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages, scrollToBottom]);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (disabled || !inputValue.trim()) return;
-    onSend(inputValue.trim());
-    onInputChange("");
-  };
-
-  return (
-    <section className="flex flex-1 flex-col min-h-0">
-      <div className="flex h-16 items-center justify-center gap-4 border-b border-cyan-900 px-4">
-        <Orb state={orbState} size={72} />
-        <div className="text-center">
-          <p className="text-sm font-medium text-cyan-300 capitalize">{orbState}</p>
-          <p className="text-xs text-cyan-600">
-            {orbState === "idle" && !recording && !transcribing && "Ready for commands"}
-            {recording && "Listening…"}
-            {transcribing && "Transcribing…"}
-            {orbState === "speaking" && "Speaking…"}
-            {orbState === "processing" && "Thinking…"}
-            {orbState === "executing" && "Running tools…"}
-            {orbState === "error" && "An error occurred"}
-          </p>
-        </div>
-      </div>
-
-      <ScrollArea ref={scrollAreaRef} className="flex-1 overflow-y-auto p-4 space-y-4">
-        <AnimatePresence mode="popLayout">
-          {messages.map((msg) => (
-            <MessageBubble key={msg.id} message={msg} />
-          ))}
-        </AnimatePresence>
-        <div ref={messagesEndRef} />
-      </ScrollArea>
-
-      <form onSubmit={handleSubmit} className="border-t border-cyan-900 p-4">
-        <div className="flex gap-2 items-end">
-          <Textarea
-            value={inputValue}
-            onChange={(e) => onInputChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                handleSubmit(e as unknown as React.FormEvent);
-              }
-            }}
-            placeholder={disabled ? (orbState === "processing" ? "JARVIS is thinking…" : "JARVIS is executing…") : "Ask JARVIS…"}
-            disabled={disabled}
-            maxLength={8000}
-            aria-label="Command input"
-            rows={3}
-            className="flex-1 min-h-[60px] max-h-[160px]"
-          />
-          <Button type="button" variant={recording ? "destructive" : "outline"} onClick={onMic} className="shrink-0">
-            {recording ? "Stop" : "Mic"}
-          </Button>
-          {disabled ? (
-            <Button type="button" variant="destructive" onClick={onStop} disabled={orbState === "idle"} className="shrink-0">
-              <X className="h-4 w-4 mr-1" />
-              Stop
-            </Button>
-          ) : (
-            <Button type="submit" size="lg" className="shrink-0">
-              <Send className="h-4 w-4" />
-              <span className="hidden sm:inline">Send</span>
-            </Button>
-)}
-        
-      </div>
-        <p className="mt-2 text-xs text-cyan-600 text-center">
-          Press <kbd className="px-1.5 py-0.5 rounded bg-white/5 border border-cyan-800">Enter</kbd> to send • <kbd className="px-1.5 py-0.5 rounded bg-white/5 border border-cyan-800">Shift+Enter</kbd> for new line
-        </p>
-      </form>
-    </section>
-  );
-}
-
-function RightPanel({ agentState, toolActivity, messages }: {
-  agentState: AgentState;
-  toolActivity: ToolActivity[];
-  messages: Message[];
-}) {
-  const lastTool = toolActivity[toolActivity.length - 1];
-  const hasTools = toolActivity.length > 0;
-
-  return (
-    <aside className="flex h-full flex-col border-l border-cyan-900 bg-white/3 backdrop-blur-sm">
-      <div className="flex h-14 items-center justify-between border-b border-cyan-900 px-4">
-        <CardTitle className="text-base">Activity</CardTitle>
-        <Badge variant={agentState.isActive ? "success" : "outline"}>
-          {agentState.isActive ? "Active" : "Idle"}
-        </Badge>
-      </div>
-
-      <ScrollArea className="flex-1 p-3 space-y-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">Current Agent</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <div className="flex items-center gap-2">
-              <BrainCircuit className="h-5 w-5 text-cyan-400" />
-              <span className="font-medium text-cyan-100">{agentState.currentAgent}</span>
-            </div>
-            <p className="text-sm text-cyan-500 pl-7">{agentState.currentTask || "Awaiting task…"}</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm flex items-center gap-2">
-              <Activity className="h-4 w-4" />
-              Tool Activity
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {hasTools ? (
-              <div className="space-y-2 max-h-64 overflow-y-auto">
-                {toolActivity.slice().reverse().map((tool) => (
-                  <div key={tool.id} className="flex items-start gap-2 text-sm">
-                    <Badge
-                      variant={
-                        tool.status === "running" ? "default" :
-                        tool.status === "completed" ? "success" : "destructive"
-                      }
-                      className="shrink-0 mt-0.5"
-                    >
-                      {tool.status === "running" && <Loader2 className="h-3 w-3 animate-spin mr-1" />}
-                      {tool.status === "completed" && <CheckCircle className="h-3 w-3 mr-1" />}
-                      {tool.status === "failed" && <AlertCircle className="h-3 w-3 mr-1" />}
-                      {tool.name}
-                    </Badge>
-                    <div className="flex-1 min-w-0 text-cyan-500 truncate">
-                      {tool.status === "running" ? "Running…" : tool.status === "completed" ? "Completed" : `Failed: ${tool.error || "Unknown error"}`}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-cyan-600 text-center py-4">No tools run yet</p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">Available Tools</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-1 max-h-64 overflow-y-auto">
-              {SYSTEM_TOOLS.map((tool) => (
-                <div key={tool.name} className="flex items-center justify-between text-xs">
-                  <span className="text-cyan-400 font-mono">{tool.name}</span>
-                  <Badge
-                    variant={
-                      tool.status === "available" ? "success" :
-                      tool.status === "coming" ? "outline" : "destructive"
-                    }
-                  >
-                    {tool.status}
-                  </Badge>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </ScrollArea>
-    </aside>
-  );
 }
 
 function App() {
@@ -498,8 +94,9 @@ function App() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
+  const [showConversations, setShowConversations] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-const idleResolverRef = useRef<(() => void) | null>(null);
+  const idleResolverRef = useRef<(() => void) | null>(null);
   const [transcribing, setTranscribing] = useState(false);
   const [conversationLoaded, setConversationLoaded] = useState<string | null>(null);
   const runTextRef = useRef("");
@@ -507,10 +104,10 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   const runActiveRef = useRef(false);
   const runIdRef = useRef(0);
   const stoppedRef = useRef(false);
-  const [pendingApprovals, setPendingApprovals] = useState<Array<{ id: string; tool: string; args: unknown }>>([]);
+  const [pendingApprovals, setPendingApprovals] = useState<Array<{ id: string; tool: string; args: unknown; message?: string }>>([]);
   const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
   const pendingApproval = pendingApprovals[0] ?? null;
-  
+
   const { recording, startRecording, stopRecording } = useVoice();
   const voiceInitiatedRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -523,6 +120,15 @@ const idleResolverRef = useRef<(() => void) | null>(null);
 
   const busy = orbState !== "idle";
 
+  // Determine voice status for TopBar
+  const voiceStatus = recording
+    ? "recording"
+    : transcribing
+    ? "transcribing"
+    : orbState === "speaking"
+    ? "speaking"
+    : "idle";
+
   useEffect(() => {
     const cleanup = window.jarvis.onEvent((e: Event) => {
       // Ignore events for other conversations
@@ -531,7 +137,9 @@ const idleResolverRef = useRef<(() => void) | null>(null);
       }
       switch (e.type) {
         case "approval-request": {
-          setPendingApprovals((prev) => prev.some((p) => p.id === e.id) ? prev : [...prev, { id: e.id, tool: e.toolName, args: e.args }]);
+          setPendingApprovals((prev) =>
+            prev.some((p) => p.id === e.id) ? prev : [...prev, { id: e.id, tool: e.toolName, args: e.args, message: (e as any).message }]
+          );
           break;
         }
         case "approval-closed": {
@@ -710,11 +318,9 @@ const idleResolverRef = useRef<(() => void) | null>(null);
     setShowSettings(false);
     try {
       await window.jarvis.settings.update({ provider: newSettings.provider, model: newSettings.model });
-      // Send API key to runtime
       const keyResult = await window.jarvis.settings.getApiKey(newSettings.provider);
       if (keyResult.success && keyResult.hasKey) {
         // The runtime will get the key via its own getApiKeyForRuntime
-        // We just need to ensure the runtime has the updated provider/model
       }
     } catch (err) {
       console.error("Failed to update settings:", err);
@@ -729,8 +335,8 @@ const idleResolverRef = useRef<(() => void) | null>(null);
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
     speakReqRef.current++;
     setActiveConversationId(id || null);
+    setShowConversations(false);
     if (id && id !== conversationLoaded) {
-      // Load conversation messages
       try {
         const result = await window.jarvis.conversations.get(id);
         if (result.success && result.conversation) {
@@ -754,41 +360,102 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   };
 
   const handleNewConversation = () => {
-    // The ConversationsPanel handles creation
+    // Handled by ConversationsPanel
+  };
+
+  const handleQuickAction = async (tool: string) => {
+    if (busy) return;
+    const prompts: Record<string, string> = {
+      get_system_info: "Get system info",
+      list_folder: "List files in allowed folders",
+      search_files: "Search for files",
+      list_windows: "List open windows",
+      capture_screenshot: "Take a screenshot",
+      open_application: "Open an application",
+    };
+    send(prompts[tool] || `Run ${tool}`);
   };
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="grid h-screen w-screen grid-cols-[200px_minmax(0,1fr)_320px] grid-rows-[72px_1fr_80px] bg-background text-text">
-        <HUDSidebar activeTab={activeTab} onTabChange={setActiveTab} onSettingsClick={() => setShowSettings(true)} />
-        <HUDTopBar runtimeStatus={runtimeStatus} systemMetrics={systemMetrics} />
-        <Stage messages={messages} />
-        <Composer inputValue={inputValue} onInputChange={handleInputChange} onSend={send} onStop={stop} onMic={handleMic} recording={recording} transcribing={transcribing} busy={busy} />
-        <HUDRightPanel agentState={agentState} toolActivity={toolActivity} messages={messages} />
+      <div className="grid h-screen w-screen grid-cols-[280px_minmax(0,1fr)_360px] grid-rows-[72px_1fr_80px] bg-background">
+        {/* Sidebar - full height */}
+        <HUDSidebar
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          onSettingsClick={() => setShowSettings(true)}
+          runtimeStatus={runtimeStatus}
+        />
+
+        {/* Top Bar - full width */}
+        <HUDTopBar
+          runtimeStatus={runtimeStatus}
+          systemMetrics={systemMetrics}
+          voiceStatus={voiceStatus}
+        />
+
+        {/* Center Stage */}
+        <Stage
+          messages={messages}
+          orbState={orbState}
+          recording={recording}
+          transcribing={transcribing}
+        />
+
+        {/* Composer */}
+        <Composer
+          inputValue={inputValue}
+          onInputChange={handleInputChange}
+          onSend={send}
+          onStop={stop}
+          onMic={handleMic}
+          recording={recording}
+          transcribing={transcribing}
+          busy={busy}
+          orbState={orbState}
+        />
+
+        {/* Right Panel */}
+        <HUDRightPanel
+          agentState={agentState}
+          toolActivity={toolActivity}
+          messages={messages}
+          onQuickAction={handleQuickAction}
+        />
+
+        {/* Settings Dialog */}
         <SettingsDialog
           isOpen={showSettings}
           onClose={() => setShowSettings(false)}
           currentSettings={settings}
           onSave={handleSaveSettings}
         />
+
+        {/* Conversations Drawer */}
+        <ConversationsDrawer
+          isOpen={showConversations}
+          onClose={() => setShowConversations(false)}
+          activeConversationId={activeConversationId}
+          onSelectConversation={handleSelectConversation}
+          onNewConversation={handleNewConversation}
+        />
+
+        {/* Approval Dialog - stays above everything, Deny focused */}
         {pendingApproval && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-            <div className="w-[420px] rounded-xl border border-cyan-800 bg-[#0a1526] p-5 text-cyan-100">
-              <p className="text-sm font-semibold mb-2">Permission needed</p>
-              <p className="text-xs text-cyan-400 mb-1">Tool: {pendingApproval.tool}</p>
-              <p className="text-xs text-cyan-400 mb-4">Arguments: {JSON.stringify(pendingApproval.args)}</p>
-              {(pendingApproval as any).message && <p className="text-xs text-amber-300 mb-4">{(pendingApproval as any).message}</p>}
-              <div className="flex justify-end gap-2">
-                <Button variant="destructive" onClick={() => { window.jarvis.approval.respond(pendingApproval.id, "deny"); setPendingApprovals((prev) => prev.filter((p) => p.id !== pendingApproval.id)); }}>Deny</Button>
-                <Button variant="default" onClick={() => { window.jarvis.approval.respond(pendingApproval.id, "allow"); setPendingApprovals((prev) => prev.filter((p) => p.id !== pendingApproval.id)); }}>Allow once</Button>
-              </div>
-            </div>
-          </div>
+          <ApprovalDialog
+            approval={pendingApproval}
+            onRespond={(decision) => {
+              window.jarvis.approval.respond(pendingApproval.id, decision);
+              setPendingApprovals((prev) => prev.filter((p) => p.id !== pendingApproval.id));
+            }}
+          />
         )}
+
+        {/* Screenshot Preview */}
         {screenshotPreview && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={() => setScreenshotPreview(null)}>
-            <div className="w-[640px] rounded-xl border border-cyan-800 bg-[#0a1526] p-4" onClick={(e) => e.stopPropagation()}>
-              <p className="text-sm text-cyan-200 mb-2">Screenshot preview (not saved or sent)</p>
+            <div className="w-[640px] rounded-xl border border-border bg-raised p-4" onClick={(e) => e.stopPropagation()}>
+              <p className="text-sm text-muted mb-2">Screenshot preview (not saved or sent)</p>
               <img src={`data:image/png;base64,${screenshotPreview}`} alt="screenshot" className="w-full rounded" />
               <div className="flex justify-end mt-2">
                 <Button variant="ghost" onClick={() => setScreenshotPreview(null)}>Close</Button>
@@ -798,6 +465,148 @@ const idleResolverRef = useRef<(() => void) | null>(null);
         )}
       </div>
     </MotionConfig>
+  );
+}
+
+// Conversations Drawer Component
+function ConversationsDrawer({
+  isOpen,
+  onClose,
+  activeConversationId,
+  onSelectConversation,
+  onNewConversation,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  activeConversationId: string | null;
+  onSelectConversation: (id: string) => void;
+  onNewConversation: () => void;
+}) {
+  if (!isOpen) return null;
+
+  return (
+    <motion.div
+      initial={{ x: 360 }}
+      animate={{ x: 0 }}
+      exit={{ x: 360 }}
+      transition={{ type: "spring", damping: 25, stiffness: 300 }}
+      className="fixed inset-0 z-50"
+    >
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="absolute right-0 top-0 bottom-0 w-96 bg-surface border-l border-border flex flex-col">
+        <div className="flex h-16 items-center justify-between border-b border-border px-4">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/20">
+              <svg className="h-5 w-5 text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+            </div>
+            <span className="font-semibold text-text">Conversations</span>
+          </div>
+          <button onClick={onClose} className="p-1 rounded-lg hover:bg-raised transition-colors" aria-label="Close conversations">
+            <svg className="h-5 w-5 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <div className="flex-1 overflow-hidden">
+          <ConversationsPanel
+            activeConversationId={activeConversationId}
+            onSelectConversation={onSelectConversation}
+            onNewConversation={onNewConversation}
+          />
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+// Approval Dialog Component - stays above everything, Deny focused
+function ApprovalDialog({
+  approval,
+  onRespond,
+}: {
+  approval: { id: string; tool: string; args: unknown; message?: string };
+  onRespond: (decision: "allow" | "deny") => void;
+}) {
+  const denyButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    // Focus Deny button on mount
+    denyButtonRef.current?.focus();
+  }, []);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm"
+      onClick={() => onRespond("deny")}
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="approval-title"
+    >
+      <motion.div
+        initial={{ scale: 0.95, y: 20 }}
+        animate={{ scale: 1, y: 0 }}
+        transition={{ type: "spring", damping: 25, stiffness: 300 }}
+        className="w-full max-w-md mx-4 rounded-xl border border-primary/30 bg-raised p-5 text-text shadow-[0_0_40px_rgba(255,0,110,0.3)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2 mb-3">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-warning/20">
+            <svg className="h-5 w-5 text-warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+          </div>
+          <h2 id="approval-title" className="font-semibold text-text">Permission needed</h2>
+        </div>
+        <div className="space-y-2 text-sm mb-4">
+          <div className="flex items-center gap-2 text-muted">
+            <span className="font-mono text-primary">Tool:</span>
+            <span className="font-medium text-text">{approval.tool}</span>
+          </div>
+          <div className="flex items-center gap-2 text-muted">
+            <span className="font-mono text-primary">Arguments:</span>
+            <span className="font-mono text-xs text-muted truncate">{JSON.stringify(approval.args)}</span>
+          </div>
+          {approval.message && (
+            <div className="rounded-lg bg-warning/10 border border-warning/30 p-2 text-warning text-xs">
+              {approval.message}
+            </div>
+          )}
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button
+            ref={denyButtonRef}
+            variant="destructive"
+            onClick={() => onRespond("deny")}
+            className="flex items-center gap-2"
+            autoFocus
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+            Deny
+          </Button>
+          <Button
+            variant="default"
+            onClick={() => onRespond("allow")}
+            className="flex items-center gap-2 bg-gradient-to-r from-primary to-primary-hover"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+            Allow once
+          </Button>
+        </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
