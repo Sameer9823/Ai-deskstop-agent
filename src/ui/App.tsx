@@ -375,8 +375,9 @@ function ChatArea({ messages, orbState, onSend, onStop, disabled, inputValue, on
               <Send className="h-4 w-4" />
               <span className="hidden sm:inline">Send</span>
             </Button>
-          )}
-        </div>
+)}
+        
+      </div>
         <p className="mt-2 text-xs text-cyan-600 text-center">
           Press <kbd className="px-1.5 py-0.5 rounded bg-white/5 border border-cyan-800">Enter</kbd> to send • <kbd className="px-1.5 py-0.5 rounded bg-white/5 border border-cyan-800">Shift+Enter</kbd> for new line
         </p>
@@ -499,6 +500,7 @@ const idleResolverRef = useRef<(() => void) | null>(null);
   const runIdRef = useRef(0);
   const stoppedRef = useRef(false);
   const [pendingApprovals, setPendingApprovals] = useState<Array<{ id: string; tool: string; args: unknown }>>([]);
+  const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
   const pendingApproval = pendingApprovals[0] ?? null;
   
   const { recording, startRecording, stopRecording } = useVoice();
@@ -526,6 +528,10 @@ const idleResolverRef = useRef<(() => void) | null>(null);
         }
         case "approval-closed": {
           setPendingApprovals((prev) => prev.filter((p) => p.id !== e.id));
+          break;
+        }
+        case "screenshot-preview": {
+          setScreenshotPreview(e.imageBase64);
           break;
         }
         case "text-delta": {
@@ -784,6 +790,17 @@ const idleResolverRef = useRef<(() => void) | null>(null);
               <div className="flex justify-end gap-2">
                 <Button variant="destructive" onClick={() => { window.jarvis.approval.respond(pendingApproval.id, "deny"); setPendingApprovals((prev) => prev.filter((p) => p.id !== pendingApproval.id)); }}>Deny</Button>
                 <Button variant="default" onClick={() => { window.jarvis.approval.respond(pendingApproval.id, "allow"); setPendingApprovals((prev) => prev.filter((p) => p.id !== pendingApproval.id)); }}>Allow once</Button>
+              </div>
+            </div>
+          </div>
+        )}
+        {screenshotPreview && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={() => setScreenshotPreview(null)}>
+            <div className="w-[640px] rounded-xl border border-cyan-800 bg-[#0a1526] p-4" onClick={(e) => e.stopPropagation()}>
+              <p className="text-sm text-cyan-200 mb-2">Screenshot preview (not saved or sent)</p>
+              <img src={`data:image/png;base64,${screenshotPreview}`} alt="screenshot" className="w-full rounded" />
+              <div className="flex justify-end mt-2">
+                <Button variant="ghost" onClick={() => setScreenshotPreview(null)}>Close</Button>
               </div>
             </div>
           </div>
