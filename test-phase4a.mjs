@@ -61,7 +61,7 @@ async function testReusedIdIgnored() {
 
 async function testUnknownAppRejected() {
   const { calls, spawn } = makeSpawn();
-  const res = await runOpenApp("cmd", true, true, spawn);
+  const res = await runOpenApp("unknown_app", true, true, spawn);
   assert.strictEqual(res.success, false);
   assert.strictEqual(calls.length, 0);
   assert.strictEqual(validateApp("calc").valid, false);

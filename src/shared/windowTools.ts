@@ -106,3 +106,227 @@ export async function switchWindow(
 export function screenshotResult(width: number, height: number): { success: boolean; width: number; height: number; status: string } {
   return { success: true, width, height, status: "captured" };
 }
+
+// Mouse/Keyboard control scripts
+export const MOUSE_MOVE_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class Mouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint cButtons, uint dwExtraInfo);
+}
+'@
+$targetX = [int]$env:JARVIS_MOUSE_X
+$targetY = [int]$env:JARVIS_MOUSE_Y
+[Mouse]::SetCursorPos($targetX, $targetY)
+'{"success":true}'`;
+
+export const MOUSE_CLICK_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class Mouse {
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint cButtons, uint dwExtraInfo);
+}
+'@
+$button = $env:JARVIS_MOUSE_BUTTON
+$flags = @{
+  "left" = 0x0002
+  "right" = 0x0008
+  "middle" = 0x0020
+}
+$down = $flags[$button]
+$up = $down * 2
+[Mouse]::mouse_event($down, 0, 0, 0, 0)
+Start-Sleep -Milliseconds 50
+[Mouse]::mouse_event($up, 0, 0, 0, 0)
+'{"success":true}'`;
+
+export const MOUSE_DRAG_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class Mouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint cButtons, uint dwExtraInfo);
+}
+'@
+$startX = [int]$env:JARVIS_DRAG_START_X
+$startY = [int]$env:JARVIS_DRAG_START_Y
+$endX = [int]$env:JARVIS_DRAG_END_X
+$endY = [int]$env:JARVIS_DRAG_END_Y
+$duration = [int]$env:JARVIS_DRAG_DURATION_MS
+[Mouse]::SetCursorPos($startX, $startY)
+Start-Sleep -Milliseconds 50
+[Mouse]::mouse_event(0x0002, 0, 0, 0, 0)  // left down
+Start-Sleep -Milliseconds 50
+$steps = 10
+for ($i = 1; $i -le $steps; $i++) {
+  $x = $startX + [int](($endX - $startX) * $i / $steps)
+  $y = $startY + [int](($endY - $startY) * $i / $steps)
+  [Mouse]::SetCursorPos($x, $y)
+  Start-Sleep -Milliseconds ($duration / $steps)
+}
+[Mouse]::mouse_event(0x0004, 0, 0, 0, 0)  // left up
+'{"success":true}'`;
+
+export const KEYBOARD_TYPE_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class Keyboard {
+  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, uint dwExtraInfo);
+  [DllImport("user32.dll")] public static extern short VkKeyScan(char ch);
+}
+'@
+$text = $env:JARVIS_TYPE_TEXT
+$delay = [int]$env:JARVIS_TYPE_DELAY_MS
+foreach ($char in $text.ToCharArray()) {
+  $vk = [Keyboard]::VkKeyScan($char)
+  if ($vk -eq -1) { continue }
+  $key = $vk -band 0xFF
+  $shift = ($vk -band 0x100) -ne 0
+  if ($shift) { [Keyboard]::keybd_event(0x10, 0, 0, 0) }  // Shift down
+  [Keyboard]::keybd_event($key, 0, 0, 0)  // Key down
+  Start-Sleep -Milliseconds 10
+  [Keyboard]::keybd_event($key, 0, 2, 0)  // Key up
+  if ($shift) { [Keyboard]::keybd_event(0x10, 0, 2, 0) }  // Shift up
+  Start-Sleep -Milliseconds $delay
+}
+'{"success":true}'`;
+
+export const KEYBOARD_HOTKEY_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class Keyboard {
+  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, uint dwExtraInfo);
+}
+'@
+$keys = ($env:JARVIS_HOTKEY_KEYS -split ',').Trim()
+$delay = [int]$env:JARVIS_HOTKEY_DELAY_MS
+foreach ($key in $keys) {
+  $vk = [int]$key
+  [Keyboard]::keybd_event($vk, 0, 0, 0)
+  Start-Sleep -Milliseconds 10
+}
+Start-Sleep -Milliseconds $delay
+for ($i = $keys.Count - 1; $i -ge 0; $i--) {
+  $vk = [int]$keys[$i]
+  [Keyboard]::keybd_event($vk, 0, 2, 0)
+  Start-Sleep -Milliseconds 10
+}
+'{"success":true}'`;
+
+export const CLOSE_WINDOW_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class Win {
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+}
+'@
+$target = [IntPtr]::new([long]$env:JARVIS_HWND)
+$WM_CLOSE = 0x0010
+[Win]::PostMessage($target, $WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
+Start-Sleep -Milliseconds 500
+'{"success":true}'`;
+
+// Mouse move function
+export async function moveMouse(
+  runner: ProcessRunner,
+  x: number,
+  y: number,
+): Promise<{ success: boolean; error?: string }> {
+  const { stdout, stderr, exitCode } = await runner.run(MOUSE_MOVE_SCRIPT, { JARVIS_MOUSE_X: String(x), JARVIS_MOUSE_Y: String(y) });
+  if (exitCode !== 0) return { success: false, error: `move failed: ${(stderr || "exit " + exitCode).slice(0, 120)}` };
+  const parsed = parseJson<{ success: boolean }>(stdout);
+  if (!parsed) return { success: false, error: "parse failed" };
+  return { success: true };
+}
+
+// Mouse click function
+export async function clickMouse(
+  runner: ProcessRunner,
+  button: "left" | "right" | "middle" = "left",
+): Promise<{ success: boolean; error?: string }> {
+  const { stdout, stderr, exitCode } = await runner.run(MOUSE_CLICK_SCRIPT, { JARVIS_MOUSE_BUTTON: button });
+  if (exitCode !== 0) return { success: false, error: `click failed: ${(stderr || "exit " + exitCode).slice(0, 120)}` };
+  const parsed = parseJson<{ success: boolean }>(stdout);
+  if (!parsed) return { success: false, error: "parse failed" };
+  return { success: true };
+}
+
+// Mouse drag function
+export async function dragMouse(
+  runner: ProcessRunner,
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  durationMs: number = 500,
+): Promise<{ success: boolean; error?: string }> {
+  const { stdout, stderr, exitCode } = await runner.run(MOUSE_DRAG_SCRIPT, {
+    JARVIS_DRAG_START_X: String(startX),
+    JARVIS_DRAG_START_Y: String(startY),
+    JARVIS_DRAG_END_X: String(endX),
+    JARVIS_DRAG_END_Y: String(endY),
+    JARVIS_DRAG_DURATION_MS: String(durationMs),
+  });
+  if (exitCode !== 0) return { success: false, error: `drag failed: ${(stderr || "exit " + exitCode).slice(0, 120)}` };
+  const parsed = parseJson<{ success: boolean }>(stdout);
+  if (!parsed) return { success: false, error: "parse failed" };
+  return { success: true };
+}
+
+// Keyboard type function
+export async function typeText(
+  runner: ProcessRunner,
+  text: string,
+  delayMs: number = 20,
+): Promise<{ success: boolean; error?: string }> {
+  const { stdout, stderr, exitCode } = await runner.run(KEYBOARD_TYPE_SCRIPT, {
+    JARVIS_TYPE_TEXT: text,
+    JARVIS_TYPE_DELAY_MS: String(delayMs),
+  });
+  if (exitCode !== 0) return { success: false, error: `type failed: ${(stderr || "exit " + exitCode).slice(0, 120)}` };
+  const parsed = parseJson<{ success: boolean }>(stdout);
+  if (!parsed) return { success: false, error: "parse failed" };
+  return { success: true };
+}
+
+// Keyboard hotkey function (e.g., Ctrl+S, Alt+F4)
+export async function sendHotkey(
+  runner: ProcessRunner,
+  keys: number[],
+  delayMs: number = 50,
+): Promise<{ success: boolean; error?: string }> {
+  const { stdout, stderr, exitCode } = await runner.run(KEYBOARD_HOTKEY_SCRIPT, {
+    JARVIS_HOTKEY_KEYS: keys.join(","),
+    JARVIS_HOTKEY_DELAY_MS: String(delayMs),
+  });
+  if (exitCode !== 0) return { success: false, error: `hotkey failed: ${(stderr || "exit " + exitCode).slice(0, 120)}` };
+  const parsed = parseJson<{ success: boolean }>(stdout);
+  if (!parsed) return { success: false, error: "parse failed" };
+  return { success: true };
+}
+
+// Close window function
+export async function closeWindow(
+  runner: ProcessRunner,
+  handle: number | string,
+): Promise<{ success: boolean; error?: string }> {
+  if (!isValidHandle(handle, new Set([String(handle)]))) return { success: false, error: "Invalid handle" };
+  const { stdout, stderr, exitCode } = await runner.run(CLOSE_WINDOW_SCRIPT, { JARVIS_HWND: String(handle) });
+  if (exitCode !== 0) return { success: false, error: `close failed: ${(stderr || "exit " + exitCode).slice(0, 120)}` };
+  const parsed = parseJson<{ success: boolean }>(stdout);
+  if (!parsed) return { success: false, error: "parse failed" };
+  return { success: true };
+}

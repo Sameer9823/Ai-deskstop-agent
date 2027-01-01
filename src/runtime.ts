@@ -18,6 +18,9 @@ import {
 import { runOpenApp } from "./shared/openApp";
 import { ApprovalManager } from "./shared/approvals";
 import { createFileTools } from "./shared/fileToolsRuntime";
+import { runPowerShell } from "./shared/windowPowerShell";
+import { ProcessRunner } from "./shared/windowTools";
+import { moveMouse, clickMouse, dragMouse, typeText, sendHotkey, closeWindow, screenshotResult } from "./shared/windowTools";
 
 let allowedFolders: string[] = [];
 const fileDataByConv = new Map<string, boolean>();
@@ -142,6 +145,115 @@ const captureScreenshot = defineTool({
     if (automationDisabled) return { success: false, error: "Automation disabled" };
     const result = await callMainWindow("capture_screenshot", {});
     port?.postMessage({ type: "approval-result", id: executeApprovalId, success: (result as any)?.success ?? false, result: (result as any)?.result ?? (result as any)?.error });
+    executeApprovalId = null;
+    return result;
+  },
+});
+
+const moveMouseTool = defineTool({
+  name: "move_mouse",
+  description: "Move the mouse cursor to specified screen coordinates (x, y). Requires approval.",
+  parameters: z.object({
+    x: z.number().int().min(0),
+    y: z.number().int().min(0),
+  }),
+  requiresApproval: true,
+  execute: async ({ x, y }: { x: number; y: number }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    const runner: ProcessRunner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+    const result = await moveMouse(runner, x, y);
+    port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? "Mouse moved" : result.error });
+    executeApprovalId = null;
+    return result;
+  },
+});
+
+const clickMouseTool = defineTool({
+  name: "click_mouse",
+  description: "Click the mouse at the current cursor position. Button: left, right, or middle. Requires approval.",
+  parameters: z.object({
+    button: z.enum(["left", "right", "middle"]).default("left"),
+  }),
+  requiresApproval: true,
+  execute: async ({ button }: { button: "left" | "right" | "middle" }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    const runner: ProcessRunner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+    const result = await clickMouse(runner, button);
+    port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? "Mouse clicked" : result.error });
+    executeApprovalId = null;
+    return result;
+  },
+});
+
+const dragMouseTool = defineTool({
+  name: "drag_mouse",
+  description: "Drag the mouse from start coordinates to end coordinates. Requires approval.",
+  parameters: z.object({
+    startX: z.number().int().min(0),
+    startY: z.number().int().min(0),
+    endX: z.number().int().min(0),
+    endY: z.number().int().min(0),
+    durationMs: z.number().int().positive().default(500),
+  }),
+  requiresApproval: true,
+  execute: async ({ startX, startY, endX, endY, durationMs }: { startX: number; startY: number; endX: number; endY: number; durationMs?: number }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    const runner: ProcessRunner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+    const result = await dragMouse(runner, startX, startY, endX, endY, durationMs ?? 500);
+    port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? "Mouse dragged" : result.error });
+    executeApprovalId = null;
+    return result;
+  },
+});
+
+const typeTextTool = defineTool({
+  name: "type_text",
+  description: "Type text using the keyboard. Requires approval.",
+  parameters: z.object({
+    text: z.string().max(1000),
+    delayMs: z.number().int().positive().default(20),
+  }),
+  requiresApproval: true,
+  execute: async ({ text, delayMs }: { text: string; delayMs?: number }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    const runner: ProcessRunner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+    const result = await typeText(runner, text, delayMs ?? 20);
+    port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? "Text typed" : result.error });
+    executeApprovalId = null;
+    return result;
+  },
+});
+
+const sendHotkeyTool = defineTool({
+  name: "send_hotkey",
+  description: "Send a keyboard hotkey combination (e.g., Ctrl+S = [17, 83], Alt+F4 = [18, 115]). Requires approval.",
+  parameters: z.object({
+    keys: z.array(z.number().int().positive()).min(1).max(5),
+    delayMs: z.number().int().positive().default(50),
+  }),
+  requiresApproval: true,
+  execute: async ({ keys, delayMs }: { keys: number[]; delayMs?: number }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    const runner: ProcessRunner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+    const result = await sendHotkey(runner, keys, delayMs ?? 50);
+    port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? "Hotkey sent" : result.error });
+    executeApprovalId = null;
+    return result;
+  },
+});
+
+const closeWindowTool = defineTool({
+  name: "close_window",
+  description: "Close a window by its handle. Requires approval.",
+  parameters: z.object({
+    handle: z.string().or(z.number()),
+  }),
+  requiresApproval: true,
+  execute: async ({ handle }: { handle: string | number }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    const runner: ProcessRunner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+    const result = await closeWindow(runner, handle);
+    port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? "Window closed" : result.error });
     executeApprovalId = null;
     return result;
   },
@@ -285,7 +397,22 @@ port.on("message", async ({ data }) => {
     const agent = defineAgent({
       name: "JARVIS",
       model,
-      tools: [systemInfo, openApplication, listWindows, switchWindow, captureScreenshot, listFolderTool, searchFilesTool, readTextFileTool],
+      tools: [
+        systemInfo,
+        openApplication,
+        listWindows,
+        switchWindow,
+        captureScreenshot,
+        moveMouseTool,
+        clickMouseTool,
+        dragMouseTool,
+        typeTextTool,
+        sendHotkeyTool,
+        closeWindowTool,
+        listFolderTool,
+        searchFilesTool,
+        readTextFileTool,
+      ],
       instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it.",
     });
     const session = getSession(conversationId);

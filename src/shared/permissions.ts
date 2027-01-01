@@ -1,8 +1,29 @@
 export const APPROVAL_TIMEOUT_MS = 60000;
-export const ALLOWED_APPS = new Set(["notepad", "calculator"]);
+export const ALLOWED_APPS = new Set([
+  "notepad",
+  "calculator",
+  "vscode",
+  "chrome",
+  "edge",
+  "firefox",
+  "cmd",
+  "powershell",
+  "terminal",
+  "explorer",
+  "snippingtool",
+]);
 export const APP_EXECUTABLES: Record<string, string> = {
   notepad: "notepad.exe",
   calculator: "calc.exe",
+  vscode: "code.exe",
+  chrome: "chrome.exe",
+  edge: "msedge.exe",
+  firefox: "firefox.exe",
+  cmd: "cmd.exe",
+  powershell: "powershell.exe",
+  terminal: "wt.exe",
+  explorer: "explorer.exe",
+  snippingtool: "snippingtool.exe",
 };
 
 export type PermissionLevel = "read" | "controlled" | "sensitive";

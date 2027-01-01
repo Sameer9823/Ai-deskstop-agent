@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { Readable } from "node:stream";
-import { listWindows, switchWindow, screenshotResult, isValidHandle, LIST_SCRIPT } from "./src/shared/windowTools.ts";
+import { listWindows, switchWindow, screenshotResult, isValidHandle, moveMouse, clickMouse, dragMouse, typeText, sendHotkey, closeWindow, LIST_SCRIPT } from "./src/shared/windowTools.ts";
 import { buildPowerShellArgs, runPowerShell } from "./src/shared/windowPowerShell.ts";
 
 function makeRunner(stdout = "", stderr = "", exitCode = 0) {
@@ -109,6 +109,44 @@ async function testEncodedCommand() {
   console.log("PASS encoded command");
 }
 
+async function testMoveMouse() {
+  const res = await moveMouse(makeRunner('{"success":true}', "", 0), 100, 200);
+  assert.strictEqual(res.success, true);
+  console.log("PASS move mouse");
+}
+
+async function testClickMouse() {
+  const res = await clickMouse(makeRunner('{"success":true}', "", 0), "left");
+  assert.strictEqual(res.success, true);
+  const res2 = await clickMouse(makeRunner('{"success":true}', "", 0), "right");
+  assert.strictEqual(res2.success, true);
+  console.log("PASS click mouse");
+}
+
+async function testDragMouse() {
+  const res = await dragMouse(makeRunner('{"success":true}', "", 0), 0, 0, 100, 100, 300);
+  assert.strictEqual(res.success, true);
+  console.log("PASS drag mouse");
+}
+
+async function testTypeText() {
+  const res = await typeText(makeRunner('{"success":true}', "", 0), "hello", 10);
+  assert.strictEqual(res.success, true);
+  console.log("PASS type text");
+}
+
+async function testSendHotkey() {
+  const res = await sendHotkey(makeRunner('{"success":true}', "", 0), [17, 83], 30);
+  assert.strictEqual(res.success, true);
+  console.log("PASS send hotkey");
+}
+
+async function testCloseWindow() {
+  const res = await closeWindow(makeRunner('{"success":true}', "", 0), 123);
+  assert.strictEqual(res.success, true);
+  console.log("PASS close window");
+}
+
 async function main() {
   await testInvalidHandleRejected();
   await testFailedFocusReportsFailure();
@@ -118,6 +156,12 @@ async function main() {
   await testSpawnArgsAndEnv();
   await testResolvesOnCloseNotExit();
   await testEncodedCommand();
+  await testMoveMouse();
+  await testClickMouse();
+  await testDragMouse();
+  await testTypeText();
+  await testSendHotkey();
+  await testCloseWindow();
   if (process.platform === "win32") {
     const res = await runPowerShell(LIST_SCRIPT, {});
     assert.strictEqual(res.exitCode, 0, res.stderr);

@@ -221,6 +221,36 @@ app.whenReady().then(async () => {
             if (!win.isDestroyed()) win.webContents.send("event", { type: "screenshot-preview", imageBase64: base64 });
             const { screenshotResult } = await import("./shared/windowTools");
             data = screenshotResult(width, height);
+          } else if (m.action === "move_mouse") {
+            const { moveMouse } = await import("./shared/windowTools");
+            const runner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+            const { x, y } = m.args as { x: number; y: number };
+            data = await moveMouse(runner, x, y);
+          } else if (m.action === "click_mouse") {
+            const { clickMouse } = await import("./shared/windowTools");
+            const runner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+            const { button } = m.args as { button: "left" | "right" | "middle" };
+            data = await clickMouse(runner, button ?? "left");
+          } else if (m.action === "drag_mouse") {
+            const { dragMouse } = await import("./shared/windowTools");
+            const runner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+            const { startX, startY, endX, endY, durationMs } = m.args as { startX: number; startY: number; endX: number; endY: number; durationMs?: number };
+            data = await dragMouse(runner, startX, startY, endX, endY, durationMs ?? 500);
+          } else if (m.action === "type_text") {
+            const { typeText } = await import("./shared/windowTools");
+            const runner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+            const { text, delayMs } = m.args as { text: string; delayMs?: number };
+            data = await typeText(runner, text, delayMs ?? 20);
+          } else if (m.action === "send_hotkey") {
+            const { sendHotkey } = await import("./shared/windowTools");
+            const runner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+            const { keys, delayMs } = m.args as { keys: number[]; delayMs?: number };
+            data = await sendHotkey(runner, keys, delayMs ?? 50);
+          } else if (m.action === "close_window") {
+            const { closeWindow } = await import("./shared/windowTools");
+            const runner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
+            const { handle } = m.args as { handle: string | number };
+            data = await closeWindow(runner, handle);
           } else {
             data = { success: false, error: `Unknown window action: ${m.action}` };
           }
