@@ -102,14 +102,12 @@ const switchWindow = defineTool({
 
 const captureScreenshot = defineTool({
   name: "capture_screenshot",
-  description: "Capture a screenshot. Requires approval. With approval the image is returned (and may be sent to the AI provider). Not saved or sent without approval.",
-  parameters: z.object({
-    handle: z.string().or(z.number()).optional(),
-  }),
+  description: "Capture a screenshot and show a preview in the UI. Returns only size and status (no image data). Requires approval. Sending to the AI waits for a later phase.",
+  parameters: z.object({}),
   requiresApproval: true,
-  execute: async ({ handle }: { handle?: string | number }) => {
+  execute: async () => {
     if (automationDisabled) return { success: false, error: "Automation disabled" };
-    const result = await callMainWindow("capture_screenshot", { handle });
+    const result = await callMainWindow("capture_screenshot", {});
     port?.postMessage({ type: "approval-result", id: executeApprovalId, success: (result as any)?.success ?? false, result: (result as any)?.result ?? (result as any)?.error });
     executeApprovalId = null;
     return result;
@@ -238,7 +236,15 @@ port.on("message", async ({ data }) => {
       instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it.",
     });
     const session = getSession(conversationId);
-    for await (const event of runAgentStream(client, agent, text, { session, signal: abort.signal, onApprovalRequest: (info) => approvalManager.request(info.toolName, info.args, (id) => { executeApprovalId = id; }) })) {
+    for await (const event of runAgentStream(client, agent, text, { session, signal: abort.signal, onApprovalRequest: async (info) => {
+        let args: any = info.args;
+        if (info.toolName === "switch_window" && args?.handle != null) {
+          const list = await callMainWindow("list_windows", {});
+          const win = (list as any)?.windows?.find((w: any) => String(w.id) === String(args.handle));
+          if (win) args = { ...args, title: win.title };
+        }
+        return approvalManager.request(info.toolName, args, (id) => { executeApprovalId = id; });
+      } })) {
       failed ||= event.type === "run-failed";
       switch (event.type) {
         case "text-delta":

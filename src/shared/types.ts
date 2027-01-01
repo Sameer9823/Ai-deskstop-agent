@@ -39,4 +39,5 @@ export type Event =
   | { type: "system-metrics"; metrics: SystemMetrics; conversationId?: string }
   | { type: "runtime-status"; status: RuntimeStatus; conversationId?: string }
   | { type: "approval-request"; id: string; toolName: string; args: unknown }
-  | { type: "approval-closed"; id: string; decision: "allow" | "deny" | "timeout" | "cancelled" };
+  | { type: "approval-closed"; id: string; decision: "allow" | "deny" | "timeout" | "cancelled" }
+  | { type: "screenshot-preview"; imageBase64: string };

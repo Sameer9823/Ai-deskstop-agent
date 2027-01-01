@@ -4,6 +4,8 @@ import path from "node:path";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { checkAutomationEnabled } from "./shared/permissions";
+import { runPowerShell } from "./shared/windowPowerShell";
+import { listWindows, switchWindow } from "./shared/windowTools";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const PROVIDERS = ["openai", "anthropic", "google", "groq", "ollama"] as const;
@@ -29,6 +31,7 @@ function saveAutomationDisabled(disabled: boolean): void {
 }
 
 let automationDisabled = loadAutomationDisabled();
+let lastWindowHandles: Set<string> = new Set();
 
 import { ApprovalStore } from "./shared/approvalStore";
 
@@ -195,24 +198,26 @@ app.whenReady().then(async () => {
         try {
           let data: Record<string, unknown>;
           if (m.action === "list_windows") {
-            data = { success: true, windows: BrowserWindow.getAllWindows().map((w) => ({ id: w.id, title: w.getTitle(), isFocused: w.isFocused() })) };
+            const runner = { run: (script: string, args: string[]) => runPowerShell(script, args) };
+            const res = await listWindows(runner);
+            lastWindowHandles = new Set(res.windows.map((w) => String(w.id)));
+            data = res;
           } else if (m.action === "switch_window") {
-            const bw = BrowserWindow.getAllWindows().find((w) => String(w.id) === String(m.args?.handle));
-            if (!bw) {
-              data = { success: false, error: "Window not found" };
-            } else {
-              bw.show();
-              bw.focus();
-              bw.moveTop();
-              const ok = bw.isFocused();
-              data = { success: ok, result: ok ? "Window brought to front" : "Failed to bring to front", focused: ok };
-            }
+            const handle = m.args?.handle;
+            const runner = { run: (script: string, args: string[]) => runPowerShell(script, args) };
+            data = await switchWindow(handle, lastWindowHandles, runner);
           } else if (m.action === "capture_screenshot") {
             const { desktopCapturer } = await import("electron");
             const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1920, height: 1080 } });
             const src = sources[0];
-            const base64 = src?.thumbnail?.toPNG().toString("base64") ?? "";
-            data = { success: true, result: "Screenshot captured (will be sent to the AI provider on approval)", imageBase64: base64 };
+            const img = src?.thumbnail;
+            const width = img?.getSize().width ?? 0;
+            const height = img?.getSize().height ?? 0;
+            const base64 = img?.toPNG().toString("base64") ?? "";
+            // keep in memory, show preview in UI
+            if (!win.isDestroyed()) win.webContents.send("event", { type: "screenshot-preview", imageBase64: base64 });
+            const { screenshotResult } = await import("./shared/windowTools");
+            data = screenshotResult(width, height);
           } else {
             data = { success: false, error: `Unknown window action: ${m.action}` };
           }
