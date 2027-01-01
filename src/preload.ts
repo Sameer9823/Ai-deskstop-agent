@@ -85,6 +85,9 @@ contextBridge.exposeInMainWorld("jarvis", {
     get: () => ipcRenderer.invoke("settings:get") as Promise<{ success: boolean; settings: { provider: Provider; model: string } }>,
     getAutomation: () => ipcRenderer.invoke("settings:get-automation") as Promise<{ success: boolean; disabled: boolean }>,
     setAutomation: (disabled: boolean) => ipcRenderer.invoke("settings:set-automation", disabled) as Promise<{ success: boolean }>,
+    allowedFolders: () => ipcRenderer.invoke("settings:get") as Promise<{ success: boolean; settings: { provider: Provider; model: string; allowedFolders: string[] } }>,
+    addAllowedFolder: () => ipcRenderer.invoke("settings:add-allowed-folder") as Promise<{ success: boolean; canceled?: boolean; folder?: string; error?: string }>,
+    removeAllowedFolder: (folder: string) => ipcRenderer.invoke("settings:remove-allowed-folder", folder) as Promise<{ success: boolean; error?: string }>,
   },
   voice: {
     transcribe: (audioBase64: string, filename?: string) => ipcRenderer.invoke("voice:transcribe", audioBase64, filename),

@@ -135,26 +135,29 @@ async function getApiKeyForRuntime(provider: Provider): Promise<string | undefin
   return undefined;
 }
 
-function loadSettings(): { provider: Provider; model: string } {
-  const defaults = { provider: "openai" as Provider, model: "" };
+function loadSettings(): { provider: Provider; model: string; allowedFolders: string[] } {
+  const defaults = { provider: "openai" as Provider, model: "", allowedFolders: [] as string[] };
   try {
     if (fs.existsSync(SETTINGS_FILE)) {
       const data = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf-8"));
       const provider = data.provider && validateProvider(data.provider) ? data.provider : defaults.provider;
       const model = typeof data.model === "string" ? data.model : "";
-      return { provider, model };
+      const allowedFolders = Array.isArray(data.allowedFolders)
+        ? data.allowedFolders.filter((f: unknown) => typeof f === "string")
+        : [];
+      return { provider, model, allowedFolders };
     }
   } catch {}
   // Fallback to environment variables
   const envProvider = process.env.JARVIS_PROVIDER;
   const envModel = process.env.JARVIS_MODEL;
   if (envProvider && validateProvider(envProvider)) {
-    return { provider: envProvider, model: envModel || "" };
+    return { provider: envProvider, model: envModel || "", allowedFolders: [] };
   }
   return defaults;
 }
 
-function saveSettings(settings: { provider: Provider; model: string }): void {
+function saveSettings(settings: { provider: Provider; model: string; allowedFolders: string[] }): void {
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
 }
 
@@ -294,6 +297,7 @@ app.whenReady().then(async () => {
     const apiKey = await getApiKeyForRuntime(provider);
     if (apiKey) p.postMessage({ type: "set-api-key", apiKey });
     p.postMessage({ type: "set-automation", disabled: automationDisabled });
+    p.postMessage({ type: "set-file-folders", folders: currentSettings.allowedFolders });
     if (!win.isDestroyed()) win.webContents.send("event", { type: "runtime-status", status: "connected" });
     return p;
   };
@@ -398,9 +402,12 @@ await launchRuntime();
 
   ipcMain.handle("settings:update", async (_e, settings: unknown) => {
     if (typeof settings !== "object" || settings === null) return { success: false, error: "Invalid settings" };
-    const { provider, model } = settings as { provider?: string; model?: string };
+    const { provider, model, allowedFolders } = settings as { provider?: string; model?: string; allowedFolders?: string[] };
     if (provider !== undefined && validateProvider(provider)) currentSettings.provider = provider;
     if (model !== undefined && typeof model === "string") currentSettings.model = model;
+    if (allowedFolders !== undefined && Array.isArray(allowedFolders)) {
+      currentSettings.allowedFolders = allowedFolders.filter((f: unknown) => typeof f === "string");
+    }
     saveSettings(currentSettings);
     await restartRuntime();
     return { success: true };
@@ -408,6 +415,30 @@ await launchRuntime();
 
   ipcMain.handle("settings:get", async () => {
     return { success: true, settings: currentSettings };
+  });
+
+  ipcMain.handle("settings:add-allowed-folder", async () => {
+    const { dialog } = await import("electron");
+    const result = await dialog.showOpenDialog({
+      title: "Choose a folder to allow JARVIS to read",
+      properties: ["openDirectory"],
+    });
+    if (result.canceled || result.filePaths.length === 0) return { success: false, canceled: true };
+    const folder = path.resolve(result.filePaths[0]);
+    if (!currentSettings.allowedFolders.includes(folder)) {
+      currentSettings.allowedFolders.push(folder);
+      saveSettings(currentSettings);
+      if (runtimeProcess) runtimeProcess.postMessage({ type: "set-file-folders", folders: currentSettings.allowedFolders });
+    }
+    return { success: true, folder };
+  });
+
+  ipcMain.handle("settings:remove-allowed-folder", async (_e, folder: unknown) => {
+    if (typeof folder !== "string") return { success: false, error: "Invalid folder" };
+    currentSettings.allowedFolders = currentSettings.allowedFolders.filter((f) => f !== path.resolve(folder));
+    saveSettings(currentSettings);
+    if (runtimeProcess) runtimeProcess.postMessage({ type: "set-file-folders", folders: currentSettings.allowedFolders });
+    return { success: true };
   });
 
   ipcMain.handle("conversations:list", async () => {

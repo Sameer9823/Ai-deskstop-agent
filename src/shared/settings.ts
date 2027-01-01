@@ -5,6 +5,7 @@ export const ProviderSchema = z.enum(["openai", "anthropic", "google", "groq", "
 export const SettingsSchema = z.object({
   provider: ProviderSchema.default("openai"),
   model: z.string().default(""),
+  allowedFolders: z.array(z.string()).default([]),
   // API keys are stored encrypted in main process, not in this config
 });
 
@@ -14,6 +15,7 @@ export type Settings = z.infer<typeof SettingsSchema>;
 export const DEFAULT_SETTINGS: Settings = {
   provider: "openai",
   model: "",
+  allowedFolders: [],
 };
 
 export const PROVIDER_MODELS: Record<Provider, string[]> = {

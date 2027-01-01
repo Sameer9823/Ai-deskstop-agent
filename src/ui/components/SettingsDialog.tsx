@@ -32,6 +32,29 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
   const [keyStatus, setKeyStatus] = useState<{ hasKey: boolean; loading: boolean }>({ hasKey: false, loading: true });
   const [keyError, setKeyError] = useState<string | null>(null);
   const [automationDisabled, setAutomationDisabled] = useState(false);
+  const [allowedFolders, setAllowedFolders] = useState<string[]>([]);
+
+  useEffect(() => {
+    window.jarvis.settings.allowedFolders().then((r) => {
+      if (r.success && r.settings) setAllowedFolders(r.settings.allowedFolders || []);
+    }).catch(() => {});
+  }, [isOpen]);
+
+  const refreshFolders = async () => {
+    const r = await window.jarvis.settings.allowedFolders();
+    if (r.success && r.settings) setAllowedFolders(r.settings.allowedFolders || []);
+  };
+
+  const addFolder = async () => {
+    const r = await window.jarvis.settings.addAllowedFolder();
+    if (r.success) await refreshFolders();
+  };
+
+  const removeFolder = async (folder: string) => {
+    if (!confirm(`Remove "${folder}" from allowed folders?`)) return;
+    const r = await window.jarvis.settings.removeAllowedFolder(folder);
+    if (r.success) await refreshFolders();
+  };
 
   useEffect(() => {
     window.jarvis.settings.getAutomation().then((r) => {
@@ -127,7 +150,7 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
     if (result.success) {
       onSave(result.data);
       try {
-        await window.jarvis.settings.update(result.data);
+        await window.jarvis.settings.update({ provider: result.data.provider, model: result.data.model });
       } catch (err) {
         setKeyError(err instanceof Error ? err.message : "Failed to update settings");
       }
@@ -265,6 +288,34 @@ export function SettingsDialog({ isOpen, onClose, currentSettings, onSave, isLoa
               </div>
               <p className="text-xs text-cyan-600">
                 When enabled, tool execution is blocked and pending approvals are denied. This persists across restarts.
+              </p>
+            </div>
+
+            <Separator />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="mb-0">Allowed folders</Label>
+                <Button type="button" variant="outline" size="sm" onClick={addFolder}>
+                  Add folder…
+                </Button>
+              </div>
+              {allowedFolders.length === 0 ? (
+                <p className="text-xs text-cyan-600">No folders allowed yet. File tools cannot read anything until a folder is added.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {allowedFolders.map((f) => (
+                    <li key={f} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="truncate" title={f}>{f}</span>
+                      <Button type="button" variant="ghost" size="icon" onClick={() => removeFolder(f)} aria-label={`Remove ${f}`}>
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-xs text-cyan-600">
+                JARVIS can only read files inside these folders. The system folder picker is used.
               </p>
             </div>
 
