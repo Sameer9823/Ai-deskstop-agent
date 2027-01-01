@@ -11,6 +11,29 @@ type Provider = typeof PROVIDERS[number];
 const KEYS_FILE = path.join(app.getPath("userData"), "api-keys.json");
 const CONVERSATIONS_DIR = path.join(app.getPath("userData"), "conversations");
 const SETTINGS_FILE = path.join(app.getPath("userData"), "settings.json");
+const AUDIT_FILE = path.join(app.getPath("userData"), "audit.jsonl");
+const AUTOMATION_FILE = path.join(app.getPath("userData"), "automation.json");
+
+function loadAutomationDisabled(): boolean {
+  try {
+    if (fs.existsSync(AUTOMATION_FILE)) return JSON.parse(fs.readFileSync(AUTOMATION_FILE, "utf-8")).disabled === true;
+  } catch {}
+  return false;
+}
+
+function saveAutomationDisabled(disabled: boolean): void {
+  try {
+    fs.writeFileSync(AUTOMATION_FILE, JSON.stringify({ disabled }));
+  } catch {}
+}
+
+let automationDisabled = loadAutomationDisabled();
+
+function appendAudit(tool: string, args: unknown, decision: string, result: string): void {
+  try {
+    fs.appendFileSync(AUDIT_FILE, JSON.stringify({ time: Date.now(), tool, args: JSON.stringify(args), decision, result }) + "\n");
+  } catch {}
+}
 
 function ensureConversationsDir(): void {
   if (!fs.existsSync(CONVERSATIONS_DIR)) {
@@ -286,6 +309,15 @@ await launchRuntime();
     }
   });
 
+  ipcMain.handle("settings:set-automation", async (_e, disabled: unknown) => {
+    if (typeof disabled !== "boolean") return { success: false };
+    automationDisabled = disabled;
+    saveAutomationDisabled(disabled);
+    return { success: true };
+  });
+
+  ipcMain.handle("settings:get-automation", async () => ({ success: true, disabled: automationDisabled }));
+
   ipcMain.handle("settings:get-config", async () => {
     const config: Record<string, { hasKey: boolean }> = {};
     for (const provider of PROVIDERS) {
@@ -439,6 +471,15 @@ await launchRuntime();
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : "Failed to delete conversation" };
     }
+  });
+
+  ipcMain.handle("approval:respond", async (_e, id: unknown, decision: unknown) => {
+    if (typeof id !== "string") return { success: false };
+    if (typeof decision !== "string" || (decision !== "allow" && decision !== "deny")) return { success: false };
+    const rt = runtimeProcess;
+    if (!rt) return { success: false };
+    rt.postMessage({ type: "approval-response", id, decision });
+    return { success: true };
   });
 
   ipcMain.handle("ask", async (_e, payload: unknown) => {

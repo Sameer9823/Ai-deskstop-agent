@@ -614,6 +614,13 @@ const idleResolverRef = useRef<(() => void) | null>(null);
     setOrbState("processing");
     setToolActivity([]);
     const result = await window.jarvis.ask(text, activeConversationId || undefined);
+    if (!result.success) {
+      runActiveRef.current = false;
+      stoppedRef.current = true;
+      setOrbState("error");
+      setMessages((p) => [...p, { id: generateId(), role: "error", content: (result as any).error || "Request failed", timestamp: Date.now() }]);
+      return;
+    }
     if (result.success && result.conversationId && result.conversationId !== activeConversationId) {
       setActiveConversationId(result.conversationId);
       setConversationLoaded(result.conversationId);
