@@ -1,4 +1,11 @@
 export const APPROVAL_TIMEOUT_MS = 60000;
+
+// In full access mode these still ask. A safety net against mistakes, not a security boundary.
+const DESTRUCTIVE = /delete|remove|\b(del|erase|rm|rmdir|rd|ri)\b|format|clear-|diskpart|shutdown|restart-computer|stop-computer|-enc|frombase64|\biex\b|invoke-expression|downloadstring|invoke-webrequest|\b(iwr|curl|wget)\b|set-executionpolicy/i;
+export function isDestructive(toolName: string, args: unknown): boolean {
+  if (/delete/.test(toolName)) return true;
+  return /terminal|powershell/.test(toolName) && DESTRUCTIVE.test(JSON.stringify(args));
+}
 export const ALLOWED_APPS = new Set([
   "notepad",
   "calculator",

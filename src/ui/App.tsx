@@ -678,7 +678,7 @@ function ApprovalDialog({
             </svg>
             Deny
           </Button>
-          {!/terminal|delete/.test(approval.tool) && (
+          {!/terminal|powershell|delete/.test(approval.tool) && (
             <Button variant="ghost" onClick={() => onRespond("always")}>
               Always allow
             </Button>

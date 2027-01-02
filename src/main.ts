@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, utilityProcess, safeStorage } from "electr
 import path from "node:path";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
-import { checkAutomationEnabled } from "./shared/permissions";
+import { checkAutomationEnabled, isDestructive } from "./shared/permissions";
 import { runPowerShell } from "./shared/windowPowerShell";
 import { listWindows, switchWindow } from "./shared/windowTools";
 const here = __dirname;
@@ -46,7 +46,9 @@ const pendingApprovals = new ApprovalStore();
 
 // "Always allow" choices. Terminal and delete tools are never remembered.
 const ALWAYS_FILE = path.join(app.getPath("userData"), "always-allow.json");
-const canRemember = (tool: string) => !/terminal|delete/.test(tool);
+const canRemember = (tool: string) => !/terminal|powershell|delete/.test(tool);
+// Opt-in: start with JARVIS_FULL_ACCESS=1 to skip prompts for everything not destructive.
+const FULL_ACCESS = process.env.JARVIS_FULL_ACCESS === "1";
 let alwaysAllowed = new Set<string>();
 try { alwaysAllowed = new Set(JSON.parse(fs.readFileSync(ALWAYS_FILE, "utf-8"))); } catch {}
 
@@ -317,10 +319,10 @@ app.whenReady().then(async () => {
         return;
       }
       if (m && typeof m === "object" && m.type === "approval-request" && m.id && m.toolName) {
-        if (canRemember(String(m.toolName)) && alwaysAllowed.has(m.toolName)) {
+        if ((FULL_ACCESS && !isDestructive(String(m.toolName), m.args)) || (canRemember(String(m.toolName)) && alwaysAllowed.has(m.toolName))) {
           pendingApprovals.add(String(m.id), m.toolName, m.args);
           pendingApprovals.respond(String(m.id), "allow");
-          recordAudit(m.id, m.toolName, m.args, "allow", "always allowed");
+          recordAudit(m.id, m.toolName, m.args, "allow", FULL_ACCESS ? "full access" : "always allowed");
           p.postMessage({ type: "approval-response", id: m.id, decision: "allow" });
           return;
         }

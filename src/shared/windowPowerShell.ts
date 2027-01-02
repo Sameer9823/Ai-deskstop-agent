@@ -18,6 +18,7 @@ export function runPowerShell(
   script: string,
   env: Record<string, string> = {},
   spawnFn: typeof spawn = spawn,
+  timeoutMs = 10000,
 ): Promise<RunResult> {
   return new Promise((resolve) => {
     const child = spawnFn("powershell.exe", buildPowerShellArgs(script), {
@@ -29,7 +30,7 @@ export function runPowerShell(
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       resolve({ stdout, stderr, exitCode: 124 });
-    }, 10000);
+    }, timeoutMs);
     child.stdout?.on("data", (d) => { stdout += d.toString(); });
     child.stderr?.on("data", (d) => { stderr += d.toString(); });
     child.on("close", (code) => { clearTimeout(timer); resolve({ stdout, stderr, exitCode: code ?? 0 }); });

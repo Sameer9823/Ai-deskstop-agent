@@ -111,6 +111,23 @@ let automationDisabled = false;
 // Shells are left out on purpose: commands go through execute_terminal.
 const APPS = ["notepad", "calculator", "vscode", "chrome", "edge", "firefox", "explorer", "snippingtool"] as const;
 
+const fullAccess = process.env.JARVIS_FULL_ACCESS === "1";
+
+const runPowerShellTool = defineTool({
+  name: "run_powershell",
+  description: "Run any PowerShell script on this Windows laptop: apps, files, volume, brightness, settings, processes. Use when no other tool fits.",
+  parameters: z.object({ script: z.string().max(4000) }),
+  requiresApproval: true,
+  execute: async ({ script }: { script: string }) => {
+    if (automationDisabled) return { success: false, error: "Automation disabled" };
+    const run = await runPowerShell(script, {}, spawn, 60000);
+    const result = { success: run.exitCode === 0, stdout: run.stdout.slice(0, 4000), error: run.stderr.slice(0, 1000) };
+    port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? result.stdout.slice(0, 200) : result.error });
+    executeApprovalId = null;
+    return result;
+  },
+});
+
 const openApplication = defineTool({
   name: "open_application",
   description: "Open a desktop application on the user's screen.",
@@ -526,6 +543,7 @@ port.on("message", async ({ data }) => {
       tools: [
         systemInfo,
         openApplication,
+        ...(fullAccess ? [runPowerShellTool] : []),
         listWindows,
         switchWindow,
         captureScreenshot,

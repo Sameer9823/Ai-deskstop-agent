@@ -179,9 +179,23 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
       
       setState("thinking");
       
+      // Collect JARVIS's answer so the voice can say what really happened.
+      let reply = "";
+      let stop = () => {};
+      const finished = new Promise<void>((resolve) => {
+        const off = window.jarvis.onEvent((e) => {
+          if (e.type === "text-delta") reply += e.textDelta;
+          else if (e.type === "run-failed") reply = `Failed: ${e.error}`;
+          else if (e.type === "idle") stop();
+        });
+        const timer = setTimeout(() => stop(), 120000);
+        stop = () => { off(); clearTimeout(timer); resolve(); };
+      });
+
       const result = await window.jarvis.ask(request.request, conversationIdRef.current || undefined);
       
       if (!result.success) {
+        stop();
         sendFunctionResult(callId, { success: false, error: (result as any).error || "Request failed" });
         return;
       }
@@ -190,7 +204,8 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
         conversationIdRef.current = result.conversationId;
       }
       
-      sendFunctionResult(callId, { success: true, result: "Request sent to JARVIS. The outcome appears on screen." });
+      await finished;
+      sendFunctionResult(callId, { success: true, result: reply.slice(0, 2000) || "No result yet. Check the screen." });
     } catch (e) {
       sendFunctionResult(callId, { success: false, error: e instanceof Error ? e.message : "Function call failed" });
     }
