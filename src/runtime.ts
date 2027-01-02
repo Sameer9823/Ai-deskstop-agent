@@ -207,7 +207,7 @@ const dragMouseTool = defineTool({
     startY: z.number().int().min(0),
     endX: z.number().int().min(0),
     endY: z.number().int().min(0),
-    durationMs: z.number().int().positive().default(500),
+    durationMs: z.number().int().min(1).default(500),
   }),
   requiresApproval: true,
   execute: async ({ startX, startY, endX, endY, durationMs }: { startX: number; startY: number; endX: number; endY: number; durationMs?: number }) => {
@@ -225,7 +225,7 @@ const typeTextTool = defineTool({
   description: "Type text using the keyboard. Requires approval.",
   parameters: z.object({
     text: z.string().max(1000),
-    delayMs: z.number().int().positive().default(20),
+    delayMs: z.number().int().min(1).default(20),
   }),
   requiresApproval: true,
   execute: async ({ text, delayMs }: { text: string; delayMs?: number }) => {
@@ -242,8 +242,8 @@ const sendHotkeyTool = defineTool({
   name: "send_hotkey",
   description: "Send a keyboard hotkey combination (e.g., Ctrl+S = [17, 83], Alt+F4 = [18, 115]). Requires approval.",
   parameters: z.object({
-    keys: z.array(z.number().int().positive()).min(1).max(5),
-    delayMs: z.number().int().positive().default(50),
+    keys: z.array(z.number().int().min(1)).min(1).max(5),
+    delayMs: z.number().int().min(1).default(50),
   }),
   requiresApproval: true,
   execute: async ({ keys, delayMs }: { keys: number[]; delayMs?: number }) => {

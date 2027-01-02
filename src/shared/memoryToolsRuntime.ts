@@ -42,7 +42,7 @@ export function createMemoryTools(deps: MemoryToolDeps) {
   const searchMemoryTool = defineTool({
     name: "search_memory",
     description: "Search memory entries by content or tags. Returns ranked results.",
-    parameters: z.object({ query: z.string(), limit: z.number().int().positive().max(50).default(10) }),
+    parameters: z.object({ query: z.string(), limit: z.number().int().min(1).max(50).default(10) }),
     execute: async ({ query, limit }: { query: string; limit?: number }) => {
       if (deps.isAutomationDisabled()) return { success: false, error: "Automation disabled" };
       const ok = await deps.requestApproval("search_memory", { query }, (id) => deps.setApprovalId(id), "Searching memory content.");

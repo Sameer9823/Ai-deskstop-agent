@@ -10,11 +10,19 @@ const here = __dirname;
 const PROVIDERS = ["openai", "anthropic", "google", "groq", "ollama"] as const;
 type Provider = typeof PROVIDERS[number];
 
-const KEYS_FILE = path.join(app.getPath("userData"), "api-keys.json");
-const CONVERSATIONS_DIR = path.join(app.getPath("userData"), "conversations");
-const SETTINGS_FILE = path.join(app.getPath("userData"), "settings.json");
-const AUDIT_FILE = path.join(app.getPath("userData"), "audit.jsonl");
-const AUTOMATION_FILE = path.join(app.getPath("userData"), "automation.json");
+let KEYS_FILE: string;
+let CONVERSATIONS_DIR: string;
+let SETTINGS_FILE: string;
+let AUDIT_FILE: string;
+let AUTOMATION_FILE: string;
+
+function initPaths() {
+  KEYS_FILE = path.join(app.getPath("userData"), "api-keys.json");
+  CONVERSATIONS_DIR = path.join(app.getPath("userData"), "conversations");
+  SETTINGS_FILE = path.join(app.getPath("userData"), "settings.json");
+  AUDIT_FILE = path.join(app.getPath("userData"), "audit.jsonl");
+  AUTOMATION_FILE = path.join(app.getPath("userData"), "automation.json");
+}
 
 function loadAutomationDisabled(): boolean {
   try {
@@ -162,6 +170,7 @@ function saveSettings(settings: { provider: Provider; model: string; allowedFold
 }
 
 app.whenReady().then(async () => {
+  initPaths();
   const win = new BrowserWindow({ width: 1400, height: 900, backgroundColor: "#030817",
     webPreferences: { preload: path.join(here, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

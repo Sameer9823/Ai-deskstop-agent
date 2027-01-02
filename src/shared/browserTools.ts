@@ -347,7 +347,7 @@ export const browserWait = {
   description: "Wait for a selector to appear on the page.",
   parameters: z.object({
     selector: z.string(),
-    timeoutMs: z.number().int().positive().default(10000),
+    timeoutMs: z.number().int().min(1).default(10000),
   }),
   requiresApproval: false,
   execute: async ({ selector, timeoutMs }: { selector: string; timeoutMs?: number }) => executeBrowserWait(selector, timeoutMs),

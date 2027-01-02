@@ -78,7 +78,7 @@ export function createSystemTools(deps: SystemToolDeps) {
   const getProcessListTool = defineTool({
     name: "get_process_list",
     description: "Get top processes by memory usage (PID, name, CPU%, memory MB, status).",
-    parameters: z.object({ limit: z.number().int().positive().max(100).default(50) }),
+    parameters: z.object({ limit: z.number().int().min(1).max(100).default(50) }),
     execute: async ({ limit }: { limit?: number }) => {
       if (deps.isAutomationDisabled()) return { success: false, error: "Automation disabled" };
       const processes = getProcessList().slice(0, limit);
@@ -136,7 +136,7 @@ export function createSystemTools(deps: SystemToolDeps) {
     parameters: z.object({
       title: z.string().max(200),
       description: z.string().max(1000).optional(),
-      triggerAt: z.number().int().positive(),
+      triggerAt: z.number().int().min(1),
       repeat: z.enum(["none", "daily", "weekly", "monthly"]).default("none"),
     }),
     execute: async ({ title, description, triggerAt, repeat }: { title: string; description?: string; triggerAt: number; repeat: "none" | "daily" | "weekly" | "monthly" }) => {

@@ -3,14 +3,6 @@ import { Mic, MicOff, X, Volume2, VolumeX, Loader2, AlertTriangle } from "lucide
 import { cn } from "@/shared/utils";
 import { Orb } from "./Orb";
 
-declare global {
-  interface Window {
-    realtime: {
-      getClientSecret: (model?: string) => Promise<{ success: boolean; clientSecret?: string; expiresAt?: number; error?: string }>;
-    };
-  }
-}
-
 interface VoiceModeProps {
   isActive: boolean;
   onClose: () => void;
@@ -230,7 +222,7 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
     setError(null);
 
     try {
-      const secretResult = await window.realtime.getClientSecret(model);
+      const secretResult = await window.jarvis.realtime.getClientSecret(model);
       if (!secretResult.success || !secretResult.clientSecret) {
         throw new Error(secretResult.error || "Failed to get client secret");
       }
