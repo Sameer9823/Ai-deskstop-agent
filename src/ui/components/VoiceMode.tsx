@@ -57,7 +57,7 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
   const clientSecretRef = useRef<string | null>(null);
   const conversationIdRef = useRef<string | null>(null);
   const pendingToolCallsRef = useRef<Map<string, { name: string; args: unknown }>>(new Map());
-  const isConnectingRef = useRef(false);
+  const attemptRef = useRef(0); // bumped on cleanup so an abandoned connect stops
 
   const updateMicLevel = useCallback(() => {
     if (!micAnalyserRef.current) return;
@@ -78,6 +78,7 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
   }, []);
 
   const cleanup = useCallback(() => {
+    attemptRef.current++;
     if (animationRef.current) cancelAnimationFrame(animationRef.current);
     micStreamRef.current?.getTracks().forEach(t => t.stop());
     micStreamRef.current = null;
@@ -203,13 +204,14 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
   }, []);
 
   const connect = useCallback(async () => {
-    if (isConnectingRef.current) return;
-    isConnectingRef.current = true;
+    const attempt = ++attemptRef.current;
+    const stale = () => attempt !== attemptRef.current;
     setState("connecting");
     setError(null);
 
     try {
       const secretResult = await window.jarvis.realtime.getClientSecret(model);
+      if (stale()) return;
       if (!secretResult.success || !secretResult.clientSecret) {
         throw new Error(secretResult.error || "Failed to get client secret");
       }
@@ -259,6 +261,7 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
           autoGainControl: true
         }
       });
+      if (stale()) return micStream.getTracks().forEach(t => t.stop());
       micStreamRef.current = micStream;
 
       for (const track of micStream.getAudioTracks()) {
@@ -352,17 +355,17 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
         body: sdp
       });
 
+      if (stale()) return;
       if (!response.ok) {
         const errText = await response.text();
         throw new Error(`Failed to create session: ${response.status} ${errText}`);
       }
 
       const answerSdp = await response.text();
+      if (stale()) return;
       await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
-
-      isConnectingRef.current = false;
     } catch (e) {
-      isConnectingRef.current = false;
+      if (stale()) return;
       const errMsg = e instanceof Error ? e.message : "Connection failed";
       setError(errMsg);
       onError(errMsg);
@@ -386,14 +389,13 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
     micStreamRef.current?.getAudioTracks().forEach(t => { t.enabled = !newMuted; });
   }, [muted]);
 
+// Only opening or closing voice mode may restart the connection. The callbacks change on
+  // every App render, so listing them here tore the connection down mid-setup.
   useEffect(() => {
-    if (isActive) {
-      connect();
-    } else {
-      cleanup();
-    }
-    return () => cleanup();
-  }, [isActive, connect, cleanup]);
+    if (!isActive) return;
+    connect();
+    return cleanup;
+  }, [isActive]);
 
   const stateColors: Record<VoiceState, string> = {
     connecting: "text-primary",
@@ -530,6 +532,4 @@ function drawWaveform(canvas: HTMLCanvasElement, micLevel: number, outputLevel: 
   }
   
   ctx.restore();
-  
-  requestAnimationFrame(() => drawWaveform(canvas, micLevel, outputLevel));
 }
