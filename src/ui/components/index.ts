@@ -11,3 +11,4 @@ export { Avatar, AvatarFallback } from "./Avatar";
 export { Orb } from "./Orb";
 export { SettingsDialog } from "./SettingsDialog";
 export { ConversationsPanel } from "./ConversationsPanel";
+export { VoiceMode } from "./VoiceMode";

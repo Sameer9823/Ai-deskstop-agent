@@ -21,6 +21,7 @@ import {
   Badge,
   SettingsDialog,
   ConversationsPanel,
+  VoiceMode,
 } from "./components";
 import "../ui.css";
 import { useVoice } from "./useVoice";
@@ -83,6 +84,9 @@ declare global {
         update: (sessionId: string, updates: { title?: string }) => Promise<{ success: boolean; conversation?: Conversation; error?: string }>;
         delete: (sessionId: string) => Promise<{ success: boolean; error?: string }>;
       };
+      realtime: {
+        getClientSecret: (model?: string) => Promise<{ success: boolean; clientSecret?: string; expiresAt?: number; error?: string }>;
+      };
     };
   }
 }
@@ -99,6 +103,8 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showConversations, setShowConversations] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [voiceModeActive, setVoiceModeActive] = useState(false);
+  const [voiceModeModel, setVoiceModeModel] = useState<string>("gpt-realtime-2.1-mini");
   const idleResolverRef = useRef<(() => void) | null>(null);
   const [transcribing, setTranscribing] = useState(false);
   const [conversationLoaded, setConversationLoaded] = useState<string | null>(null);
@@ -129,6 +135,10 @@ function App() {
 
   const busy = orbState !== "idle";
 
+  // A new chat has no ID until ask() resolves, so early events must not be filtered out.
+  const convRef = useRef(activeConversationId);
+  convRef.current = activeConversationId;
+
   // Determine voice status for TopBar
   const voiceStatus = recording
     ? "recording"
@@ -141,7 +151,7 @@ function App() {
   useEffect(() => {
     const cleanup = window.jarvis.onEvent((e: Event) => {
       // Ignore events for other conversations
-      if ("conversationId" in e && e.conversationId && e.conversationId !== activeConversationId) {
+      if ("conversationId" in e && e.conversationId && convRef.current && e.conversationId !== convRef.current) {
         return;
       }
       switch (e.type) {
@@ -254,6 +264,7 @@ function App() {
   const send = async (text: string) => {
     if (runActiveRef.current) return;
     runActiveRef.current = true;
+    setInputValue("");
     runIdRef.current++;
     stoppedRef.current = false;
     setMessages((prev) => [...prev, { id: generateId(), role: "user", content: text, timestamp: Date.now() }]);
@@ -359,6 +370,23 @@ function App() {
     }
   };
 
+  const handleVoiceModeError = useCallback((error: string) => {
+    setMessages((p) => [...p, { id: generateId(), role: "error", content: error, timestamp: Date.now() }]);
+  }, []);
+
+  const toggleVoiceMode = useCallback(() => {
+    if (voiceModeActive) {
+      setVoiceModeActive(false);
+    } else {
+      if (busy) {
+        stop();
+      }
+      if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+      speakReqRef.current++;
+      setVoiceModeActive(true);
+    }
+  }, [voiceModeActive, busy, stop]);
+
   const handleSaveSettings = async (newSettings: Settings) => {
     setSettings({ ...newSettings, allowedFolders: settings.allowedFolders });
     setShowSettings(false);
@@ -431,6 +459,8 @@ function App() {
           onTabChange={setActiveTab}
           onSettingsClick={() => setShowSettings(true)}
           runtimeStatus={runtimeStatus}
+          voiceModeActive={voiceModeActive}
+          onVoiceModeToggle={toggleVoiceMode}
         />
 
         {/* Top Bar - full width */}
@@ -509,6 +539,14 @@ function App() {
             </div>
           </div>
         )}
+
+        {/* Voice Mode */}
+        <VoiceMode
+          isActive={voiceModeActive}
+          onClose={() => setVoiceModeActive(false)}
+          onError={handleVoiceModeError}
+          model={voiceModeModel}
+        />
       </div>
     </MotionConfig>
   );
