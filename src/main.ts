@@ -742,6 +742,30 @@ await launchRuntime();
     }
   });
 
+  ipcMain.handle("realtime:get-client-secret", async (_e, model: unknown) => {
+    const key = await getApiKeyForRuntime("openai");
+    if (!key) return { success: false, error: "OpenAI API key not set" };
+    const modelName = typeof model === "string" && model.trim() ? model : "gpt-realtime-2.1-mini";
+    try {
+      const response = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${key}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ model: modelName })
+      });
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`Failed to create client secret: ${response.status} ${errText}`);
+      }
+      const secret = await response.json();
+      return { success: true, clientSecret: secret.value, expiresAt: secret.expires_at };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : "Failed to create client secret" };
+    }
+  });
+
   win.loadFile(path.join(here, "../dist/index.html"));
 });
 app.on("window-all-closed", () => app.quit());

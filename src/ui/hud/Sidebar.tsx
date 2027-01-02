@@ -1,4 +1,4 @@
-import { LayoutDashboard, MessageSquare, BrainCircuit, Cpu, HardDrive, Database, Settings, Zap, Server, Activity, CheckCircle, Loader2, FolderOpen } from "lucide-react";
+import { LayoutDashboard, MessageSquare, BrainCircuit, Cpu, HardDrive, Database, Settings, Zap, Server, Activity, CheckCircle, Loader2, FolderOpen, Mic, MicOff } from "lucide-react";
 import { cn } from "@/shared/utils";
 import { Button } from "../components";
 
@@ -18,9 +18,11 @@ interface SidebarProps {
   onTabChange: (tab: string) => void;
   onSettingsClick: () => void;
   runtimeStatus: "connected" | "connecting" | "disconnected" | "error";
+  voiceModeActive: boolean;
+  onVoiceModeToggle: () => void;
 }
 
-export function Sidebar({ activeTab, onTabChange, onSettingsClick, runtimeStatus }: SidebarProps) {
+export function Sidebar({ activeTab, onTabChange, onSettingsClick, runtimeStatus, voiceModeActive, onVoiceModeToggle }: SidebarProps) {
   const statusConfig = {
     connected: { color: "text-success", label: "Connected", icon: <CheckCircle className="h-3 w-3" /> },
     connecting: { color: "text-warning", label: "Connecting…", icon: <Loader2 className="h-3 w-3 animate-spin" /> },
@@ -73,6 +75,22 @@ export function Sidebar({ activeTab, onTabChange, onSettingsClick, runtimeStatus
           </button>
         ))}
       </nav>
+
+      {/* Voice Mode Toggle */}
+      <button
+        onClick={onVoiceModeToggle}
+        className={cn(
+          "m-3 flex w-full items-center justify-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-medium transition-all",
+          voiceModeActive
+            ? "bg-primary/20 border-primary/30 text-primary"
+            : "border-border bg-raised text-text hover:bg-primary/10 hover:border-primary/20"
+        )}
+        aria-label={voiceModeActive ? "Exit voice mode" : "Enter voice mode"}
+      >
+        {voiceModeActive ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+        <span>{voiceModeActive ? "Exit Voice Mode" : "Voice Mode"}</span>
+        {voiceModeActive && <span className="flex h-2 w-2 rounded-full bg-primary animate-pulse" />}
+      </button>
 
       {/* Bottom: SamAI Status Card */}
       <div className="m-3 rounded-xl border border-primary/30 bg-gradient-to-r from-primary/10 to-secondary/5 p-3 glow-card">

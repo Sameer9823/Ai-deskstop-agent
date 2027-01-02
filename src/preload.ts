@@ -95,6 +95,9 @@ contextBridge.exposeInMainWorld("jarvis", {
     transcribe: (audioBase64: string, filename?: string) => ipcRenderer.invoke("voice:transcribe", audioBase64, filename),
     speak: (text: string) => ipcRenderer.invoke("voice:speak", text),
   },
+  realtime: {
+    getClientSecret: (model?: string) => ipcRenderer.invoke("realtime:get-client-secret", model) as Promise<{ success: boolean; clientSecret?: string; expiresAt?: number; error?: string }>,
+  },
   approval: {
     respond: (id: string, decision: "allow" | "deny") => ipcRenderer.invoke("approval:respond", id, decision),
   },
