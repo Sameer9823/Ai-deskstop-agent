@@ -99,7 +99,7 @@ contextBridge.exposeInMainWorld("jarvis", {
     getClientSecret: (model?: string) => ipcRenderer.invoke("realtime:get-client-secret", model) as Promise<{ success: boolean; clientSecret?: string; expiresAt?: number; error?: string }>,
   },
   approval: {
-    respond: (id: string, decision: "allow" | "deny") => ipcRenderer.invoke("approval:respond", id, decision),
+    respond: (id: string, decision: "allow" | "deny" | "always") => ipcRenderer.invoke("approval:respond", id, decision),
   },
   conversations: {
     list: () => ipcRenderer.invoke("conversations:list") as Promise<any>,

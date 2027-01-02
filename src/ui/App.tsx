@@ -75,7 +75,7 @@ declare global {
         speak: (text: string) => Promise<{ success: boolean; audioBase64?: string; contentType?: string; error?: string }>;
       };
       approval: {
-        respond: (id: string, decision: "allow" | "deny") => Promise<{ success: boolean }>;
+        respond: (id: string, decision: "allow" | "deny" | "always") => Promise<{ success: boolean }>;
       };
       conversations: {
         list: () => Promise<{ success: boolean; conversations?: ConversationMetadata[]; error?: string }>;
@@ -612,7 +612,7 @@ function ApprovalDialog({
   onRespond,
 }: {
   approval: { id: string; tool: string; args: unknown; message?: string };
-  onRespond: (decision: "allow" | "deny") => void;
+  onRespond: (decision: "allow" | "deny" | "always") => void;
 }) {
   const denyButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -678,6 +678,11 @@ function ApprovalDialog({
             </svg>
             Deny
           </Button>
+          {!/terminal|delete/.test(approval.tool) && (
+            <Button variant="ghost" onClick={() => onRespond("always")}>
+              Always allow
+            </Button>
+          )}
           <Button
             variant="default"
             onClick={() => onRespond("allow")}

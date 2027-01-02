@@ -44,6 +44,16 @@ import { ApprovalStore } from "./shared/approvalStore";
 
 const pendingApprovals = new ApprovalStore();
 
+// "Always allow" choices. Terminal and delete tools are never remembered.
+const ALWAYS_FILE = path.join(app.getPath("userData"), "always-allow.json");
+const canRemember = (tool: string) => !/terminal|delete/.test(tool);
+let alwaysAllowed = new Set<string>();
+try { alwaysAllowed = new Set(JSON.parse(fs.readFileSync(ALWAYS_FILE, "utf-8"))); } catch {}
+
+function saveAlwaysAllowed(): void {
+  try { fs.writeFileSync(ALWAYS_FILE, JSON.stringify([...alwaysAllowed])); } catch {}
+}
+
 function recordAudit(id: string | undefined, tool: string, args: unknown, decision: string, result: string): void {
   appendAudit(id, tool, args, decision, result);
 }
@@ -307,6 +317,13 @@ app.whenReady().then(async () => {
         return;
       }
       if (m && typeof m === "object" && m.type === "approval-request" && m.id && m.toolName) {
+        if (canRemember(String(m.toolName)) && alwaysAllowed.has(m.toolName)) {
+          pendingApprovals.add(String(m.id), m.toolName, m.args);
+          pendingApprovals.respond(String(m.id), "allow");
+          recordAudit(m.id, m.toolName, m.args, "allow", "always allowed");
+          p.postMessage({ type: "approval-response", id: m.id, decision: "allow" });
+          return;
+        }
         pendingApprovals.add(String(m.id), m.toolName, m.args);
         const isFileTool = ["list_folder", "search_files", "read_text_file"].includes(String(m.toolName));
         if (!isFileTool) recordAudit(m.id, m.toolName, m.args, "request", "awaiting user");
@@ -466,6 +483,8 @@ await launchRuntime();
     if (typeof disabled !== "boolean") return { success: false };
     automationDisabled = disabled;
     saveAutomationDisabled(disabled);
+    // Turning automation off also forgets every "Always allow".
+    if (disabled) { alwaysAllowed.clear(); saveAlwaysAllowed(); }
     if (runtimeProcess) {
       runtimeProcess.postMessage({ type: "set-automation", disabled });
     }
@@ -674,6 +693,11 @@ await launchRuntime();
 
   ipcMain.handle("approval:respond", async (_e, id: unknown, decision: unknown) => {
     if (typeof id !== "string") return { success: false };
+    if (decision === "always") {
+      const tool = pendingApprovals.get(id)?.tool;
+      if (tool && canRemember(tool)) { alwaysAllowed.add(tool); saveAlwaysAllowed(); }
+      decision = "allow";
+    }
     if (typeof decision !== "string" || (decision !== "allow" && decision !== "deny")) return { success: false };
     if (!pendingApprovals.respond(id, decision as "allow" | "deny")) {
       // Unknown/reused ID or second response: ignored
