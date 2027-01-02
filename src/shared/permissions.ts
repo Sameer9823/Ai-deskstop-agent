@@ -15,7 +15,7 @@ export const ALLOWED_APPS = new Set([
 export const APP_EXECUTABLES: Record<string, string> = {
   notepad: "notepad.exe",
   calculator: "calc.exe",
-  vscode: "code.exe",
+  vscode: "code",
   chrome: "chrome.exe",
   edge: "msedge.exe",
   firefox: "firefox.exe",

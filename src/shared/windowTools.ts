@@ -128,7 +128,7 @@ public class Mouse {
 '@
 $targetX = [int]$env:JARVIS_MOUSE_X
 $targetY = [int]$env:JARVIS_MOUSE_Y
-[Mouse]::SetCursorPos($targetX, $targetY)
+[Mouse]::SetCursorPos($targetX, $targetY) | Out-Null
 '{"success":true}'`;
 
 export const MOUSE_CLICK_SCRIPT = `
@@ -168,44 +168,35 @@ $startY = [int]$env:JARVIS_DRAG_START_Y
 $endX = [int]$env:JARVIS_DRAG_END_X
 $endY = [int]$env:JARVIS_DRAG_END_Y
 $duration = [int]$env:JARVIS_DRAG_DURATION_MS
-[Mouse]::SetCursorPos($startX, $startY)
+[Mouse]::SetCursorPos($startX, $startY) | Out-Null
 Start-Sleep -Milliseconds 50
-[Mouse]::mouse_event(0x0002, 0, 0, 0, 0)  // left down
+[Mouse]::mouse_event(0x0002, 0, 0, 0, 0)  # left down
 Start-Sleep -Milliseconds 50
 $steps = 10
 for ($i = 1; $i -le $steps; $i++) {
   $x = $startX + [int](($endX - $startX) * $i / $steps)
   $y = $startY + [int](($endY - $startY) * $i / $steps)
-  [Mouse]::SetCursorPos($x, $y)
+  [Mouse]::SetCursorPos($x, $y) | Out-Null
   Start-Sleep -Milliseconds ($duration / $steps)
 }
-[Mouse]::mouse_event(0x0004, 0, 0, 0, 0)  // left up
+[Mouse]::mouse_event(0x0004, 0, 0, 0, 0)  # left up
 '{"success":true}'`;
 
-export const KEYBOARD_TYPE_SCRIPT = `
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public class Keyboard {
-  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, uint dwExtraInfo);
-  [DllImport("user32.dll")] public static extern short VkKeyScan(char ch);
+// Brings the target window forward. Without this the keys land in JARVIS,
+  // which has focus after the user clicks Allow.
+  const FOCUS_WINDOW = `
+$ErrorActionPreference = 'Stop'
+if ($env:JARVIS_TARGET_WINDOW) {
+  $shell = New-Object -ComObject WScript.Shell
+  if (-not $shell.AppActivate($env:JARVIS_TARGET_WINDOW)) { [Console]::Error.Write('Window not found'); exit 2 }
+  Start-Sleep -Milliseconds 300
 }
-'@
-$text = $env:JARVIS_TYPE_TEXT
-$delay = [int]$env:JARVIS_TYPE_DELAY_MS
-foreach ($char in $text.ToCharArray()) {
-  $vk = [Keyboard]::VkKeyScan($char)
-  if ($vk -eq -1) { continue }
-  $key = $vk -band 0xFF
-  $shift = ($vk -band 0x100) -ne 0
-  if ($shift) { [Keyboard]::keybd_event(0x10, 0, 0, 0) }  // Shift down
-  [Keyboard]::keybd_event($key, 0, 0, 0)  // Key down
-  Start-Sleep -Milliseconds 10
-  [Keyboard]::keybd_event($key, 0, 2, 0)  // Key up
-  if ($shift) { [Keyboard]::keybd_event(0x10, 0, 2, 0) }  // Shift up
-  Start-Sleep -Milliseconds $delay
-}
+`;
+
+  // Paste instead of key-by-key: works for any language and new lines, and is fast.
+  export const PASTE_SCRIPT = `${FOCUS_WINDOW}
+Set-Clipboard -Value $env:JARVIS_TYPE_TEXT
+(New-Object -ComObject WScript.Shell).SendKeys('^v')
 '{"success":true}'`;
 
 export const KEYBOARD_HOTKEY_SCRIPT = `
@@ -243,7 +234,7 @@ public class Win {
 '@
 $target = [IntPtr]::new([long]$env:JARVIS_HWND)
 $WM_CLOSE = 0x0010
-[Win]::PostMessage($target, $WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
+[Win]::PostMessage($target, $WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 Start-Sleep -Milliseconds 500
 '{"success":true}'`;
 
@@ -298,11 +289,11 @@ export async function dragMouse(
 export async function typeText(
   runner: ProcessRunner,
   text: string,
-  delayMs: number = 20,
+  windowTitle: string = "",
 ): Promise<{ success: boolean; error?: string }> {
-  const { stdout, stderr, exitCode } = await runner.run(KEYBOARD_TYPE_SCRIPT, {
+  const { stdout, stderr, exitCode } = await runner.run(PASTE_SCRIPT, {
     JARVIS_TYPE_TEXT: text,
-    JARVIS_TYPE_DELAY_MS: String(delayMs),
+    JARVIS_TARGET_WINDOW: windowTitle,
   });
   if (exitCode !== 0) return { success: false, error: `type failed: ${(stderr || "exit " + exitCode).slice(0, 120)}` };
   const parsed = parseJson<{ success: boolean }>(stdout);
@@ -315,8 +306,10 @@ export async function sendHotkey(
   runner: ProcessRunner,
   keys: number[],
   delayMs: number = 50,
+  windowTitle: string = "",
 ): Promise<{ success: boolean; error?: string }> {
-  const { stdout, stderr, exitCode } = await runner.run(KEYBOARD_HOTKEY_SCRIPT, {
+  const { stdout, stderr, exitCode } = await runner.run(FOCUS_WINDOW + KEYBOARD_HOTKEY_SCRIPT, {
+    JARVIS_TARGET_WINDOW: windowTitle,
     JARVIS_HOTKEY_KEYS: keys.join(","),
     JARVIS_HOTKEY_DELAY_MS: String(delayMs),
   });

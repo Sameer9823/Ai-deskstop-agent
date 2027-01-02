@@ -34,9 +34,11 @@ function isUrlAllowed(url: string): boolean {
 async function getOrCreateBrowser(): Promise<{ browser: Browser; context: BrowserContext; page: Page }> {
   if (!browser) {
     browser = await chromium.launch({
-      headless: true,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"],
+      headless: false, // the user has to see the browser
+      channel: "msedge", // ships with Windows, so nothing to download
     });
+    // If the user closes the window, start fresh next time.
+    browser.on("disconnected", () => { browser = null; context = null; page = null; });
   }
   
   if (!context) {
@@ -48,6 +50,7 @@ async function getOrCreateBrowser(): Promise<{ browser: Browser; context: Browse
   
   if (!page) {
     page = await context.newPage();
+    page.on("close", () => { page = null; });
     
     // Block navigation to restricted URLs
     page.on("framenavigated", (frame) => {
@@ -88,7 +91,7 @@ async function closeBrowser(): Promise<void> {
   }
 }
 
-function extractSearchResults(eng: string, document: Document): { title: string; url: string; snippet: string }[] {
+function extractSearchResults(eng: string): { title: string; url: string; snippet: string }[] {
   const items: { title: string; url: string; snippet: string }[] = [];
   if (eng === "google") {
     const nodes = document.querySelectorAll("div.g");
@@ -149,7 +152,7 @@ async function executeBrowserOpen(url: string) {
   }
 }
 
-async function executeBrowserSearch(query: string, engine: "google" | "duckduckgo" | "bing" = "google") {
+async function executeBrowserSearch(query: string, engine: "google" | "duckduckgo" | "bing" = "bing") {
   const searchUrls: Record<string, string> = {
     google: `https://www.google.com/search?q=${encodeURIComponent(query)}`,
     duckduckgo: `https://duckduckgo.com/?q=${encodeURIComponent(query)}`,
@@ -163,11 +166,8 @@ async function executeBrowserSearch(query: string, engine: "google" | "duckduckg
     const { page } = await getOrCreateBrowser();
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
     
-    // Extract search results using page.evaluate with a simple callback
-    const results = await page.evaluate((eng: string) => {
-      const items = extractSearchResults(eng, document);
-      return items.slice(0, 10);
-    }, engine);
+    // The function itself must be passed: the page cannot see names from this file.
+    const results = (await page.evaluate(extractSearchResults, engine)).slice(0, 10);
     
     return { success: true, results };
   } catch (e) {
@@ -287,7 +287,7 @@ export const browserSearch = {
   description: "Search the web using a search engine and return results.",
   parameters: z.object({
     query: z.string().min(1).max(500),
-    engine: z.enum(["google", "duckduckgo", "bing"]).default("google"),
+    engine: z.enum(["google", "duckduckgo", "bing"]).default("bing") // Google often blocks automated browsers,
   }),
   requiresApproval: true,
   execute: async ({ query, engine }: { query: string; engine: "google" | "duckduckgo" | "bing" }) => executeBrowserSearch(query, engine),

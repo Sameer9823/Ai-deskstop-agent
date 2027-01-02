@@ -15,7 +15,7 @@ import {
   groq,
   ollama,
 } from "samai-sdk";
-import { runOpenApp } from "./shared/openApp";
+import { APP_EXECUTABLES } from "./shared/permissions";
 import { ApprovalManager } from "./shared/approvals";
 import { createFileTools } from "./shared/fileToolsRuntime";
 import { createMemoryTools } from "./shared/memoryToolsRuntime";
@@ -106,19 +106,25 @@ const systemInfo = defineTool({
   }),
 });
 
-const ALLOWED_APPS = new Set(["notepad", "calculator"]);
 let automationDisabled = false;
+
+// Shells are left out on purpose: commands go through execute_terminal.
+const APPS = ["notepad", "calculator", "vscode", "chrome", "edge", "firefox", "explorer", "snippingtool"] as const;
 
 const openApplication = defineTool({
   name: "open_application",
-  description: "Open one of the allowed applications: notepad or calculator.",
+  description: "Open a desktop application on the user's screen.",
   parameters: z.object({
-    app: z.enum(["notepad", "calculator"]),
+    app: z.enum(APPS),
   }),
   requiresApproval: true,
-  execute: async ({ app }: { app: string }) => {
+  execute: async ({ app }: { app: (typeof APPS)[number] }) => {
     if (automationDisabled) return { success: false, error: "Automation disabled" };
-    const result = await runOpenApp(app, true, !automationDisabled, ((exe: string, args: string[], opts: any) => spawn(exe, args, opts)) as any);
+    // Start-Process also finds apps that are not on PATH, such as chrome.exe.
+    const run = await runPowerShell("$ErrorActionPreference = 'Stop'; Start-Process -FilePath $env:JARVIS_APP; Start-Sleep -Milliseconds 1500", { JARVIS_APP: APP_EXECUTABLES[app] });
+    const result = run.exitCode === 0
+      ? { success: true, result: `Started ${app}` }
+      : { success: false, error: `Could not start ${app}. Is it installed?` };
     port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? result.result : result.error });
     executeApprovalId = null;
     return result;
@@ -225,13 +231,13 @@ const typeTextTool = defineTool({
   description: "Type text using the keyboard. Requires approval.",
   parameters: z.object({
     text: z.string().max(1000),
-    delayMs: z.number().int().min(1).default(20),
+    window: z.string().describe("Title or app name of the window to type into, e.g. Notepad"),
   }),
   requiresApproval: true,
-  execute: async ({ text, delayMs }: { text: string; delayMs?: number }) => {
+  execute: async ({ text, window }: { text: string; window: string }) => {
     if (automationDisabled) return { success: false, error: "Automation disabled" };
     const runner: ProcessRunner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
-    const result = await typeText(runner, text, delayMs ?? 20);
+    const result = await typeText(runner, text, window);
     port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? "Text typed" : result.error });
     executeApprovalId = null;
     return result;
@@ -244,12 +250,13 @@ const sendHotkeyTool = defineTool({
   parameters: z.object({
     keys: z.array(z.number().int().min(1)).min(1).max(5),
     delayMs: z.number().int().min(1).default(50),
+    window: z.string().describe("Title or app name of the window that should receive the keys"),
   }),
   requiresApproval: true,
-  execute: async ({ keys, delayMs }: { keys: number[]; delayMs?: number }) => {
+  execute: async ({ keys, delayMs, window }: { keys: number[]; delayMs?: number; window: string }) => {
     if (automationDisabled) return { success: false, error: "Automation disabled" };
     const runner: ProcessRunner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
-    const result = await sendHotkey(runner, keys, delayMs ?? 50);
+    const result = await sendHotkey(runner, keys, delayMs ?? 50, window);
     port?.postMessage({ type: "approval-result", id: executeApprovalId, success: result.success, result: result.success ? "Hotkey sent" : result.error });
     executeApprovalId = null;
     return result;
@@ -577,7 +584,7 @@ port.on("message", async ({ data }) => {
         browserScreenshot,
         browserWait,
       ],
-      instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it.",
+      instructions: "You are JARVIS, a concise desktop assistant. Never claim an action happened unless a tool result confirms it. To write in an app, call open_application, then type_text with that app as the window. To show a website to the user, use browser_open.",
     });
     const session = getSession(conversationId);
     for await (const event of runAgentStream(client, agent, text, { session, signal: abort.signal, onApprovalRequest: async (info) => {

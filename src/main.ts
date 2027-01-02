@@ -264,13 +264,13 @@ app.whenReady().then(async () => {
           } else if (m.action === "type_text") {
             const { typeText } = await import("./shared/windowTools");
             const runner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
-            const { text, delayMs } = m.args as { text: string; delayMs?: number };
-            data = await typeText(runner, text, delayMs ?? 20);
+            const { text, window } = m.args as { text: string; window: string };
+            data = await typeText(runner, text, window);
           } else if (m.action === "send_hotkey") {
             const { sendHotkey } = await import("./shared/windowTools");
             const runner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
-            const { keys, delayMs } = m.args as { keys: number[]; delayMs?: number };
-            data = await sendHotkey(runner, keys, delayMs ?? 50);
+            const { keys, delayMs, window } = m.args as { keys: number[]; delayMs?: number; window: string };
+            data = await sendHotkey(runner, keys, delayMs ?? 50, window);
           } else if (m.action === "close_window") {
             const { closeWindow } = await import("./shared/windowTools");
             const runner = { run: (script: string, env: Record<string, string>) => runPowerShell(script, env) };
@@ -283,7 +283,7 @@ app.whenReady().then(async () => {
           } else if (m.action === "browser_search") {
             const { executeBrowserSearch } = await import("./shared/browserTools");
             const { query, engine } = m.args as { query: string; engine: "google" | "duckduckgo" | "bing" };
-            data = await executeBrowserSearch(query, engine ?? "google");
+            data = await executeBrowserSearch(query, engine ?? "bing");
           } else if (m.action === "browser_read") {
             const { executeBrowserRead } = await import("./shared/browserTools");
             const { selector } = m.args as { selector?: string };
