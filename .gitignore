@@ -1,0 +1,22 @@
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Environment & logs
+.env
+.env.*
+*.log
+
+# Common dependencies & build outputs
+node_modules/
+dist/
+dist-installer/
+build/
+__pycache__/
+*.pyc
+.venv/
+target/
+vendor/
+dist-electron/
