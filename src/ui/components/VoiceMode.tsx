@@ -105,12 +105,9 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
       
       switch (msg.type) {
         case "session.created":
-        case "session.started": {
-          const sessionMsg = msg as SessionEvent;
-          conversationIdRef.current = sessionMsg.session?.id || null;
+        case "session.started":
           setState("listening");
           break;
-        }
           
         case "session.closed":
           cleanup();
@@ -131,21 +128,11 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
           // Audio is played via the media track, not data channel
           break;
           
-        case "conversation.item.created": {
-          const itemMsg = msg as ConversationItemEvent;
-          if (itemMsg.item?.type === "function_call") {
-            const callId = itemMsg.item.call_id;
-            const name = itemMsg.item.name;
-            const args = JSON.parse(itemMsg.item.arguments || "{}");
-            pendingToolCallsRef.current.set(callId, { name, args });
-            handleFunctionCall(callId, name, args);
-          }
+        case "response.function_call_arguments.done": {
+          const call = msg as unknown as { call_id: string; name: string; arguments: string };
+          handleFunctionCall(call.call_id, call.name, JSON.parse(call.arguments || "{}"));
           break;
         }
-          
-        case "response.function_call_arguments.done":
-          // Arguments complete, but we handle on conversation.item.created
-          break;
           
         case "response.done": {
           const responseMsg = msg as ResponseEvent;
@@ -195,7 +182,7 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
         conversationIdRef.current = result.conversationId;
       }
       
-      sendFunctionResult(callId, { success: true, result: "Request completed successfully" });
+      sendFunctionResult(callId, { success: true, result: "Request sent to JARVIS. The outcome appears on screen." });
     } catch (e) {
       sendFunctionResult(callId, { success: false, error: e instanceof Error ? e.message : "Function call failed" });
     }
@@ -287,11 +274,42 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
       micAnalyserRef.current = analyser;
       updateMicLevel();
 
+      const sessionConfig = {
+        type: "realtime",
+        audio: {
+          input: {
+            turn_detection: { type: "semantic_vad", create_response: true, interrupt_response: true }
+          },
+          output: {
+            voice: "marin"
+          }
+        },
+        instructions: "You are JARVIS, a concise voice assistant for desktop control. Keep responses short and natural. Reply in the language the user speaks. Never claim an action succeeded unless the tool result confirms it. Use the ask_jarvis tool for any desktop actions like file operations, system control, web browsing, or memory management.",
+        tools: [
+          {
+            type: "function",
+            name: "ask_jarvis",
+            description: "Send a request to the JARVIS desktop assistant runtime for desktop actions like file operations, system control, web browsing, memory management, etc.",
+            parameters: {
+              type: "object",
+              properties: {
+                request: {
+                  type: "string",
+                  description: "The request to send to JARVIS"
+                }
+              },
+              required: ["request"]
+            }
+          }
+        ],
+        tool_choice: "auto"
+      };
+
       const dc = pc.createDataChannel("oai-events");
       dataChannelRef.current = dc;
 
       dc.addEventListener("open", () => {
-        console.log("Data channel open");
+        dc.send(JSON.stringify({ type: "session.update", session: sessionConfig }));
       });
 
       dc.addEventListener("message", handleDataChannelMessage);
@@ -325,50 +343,13 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
       const sdp = pc.localDescription?.sdp;
       if (!sdp) throw new Error("Missing local SDP");
 
-      const sessionConfig = {
-        type: "realtime",
-        model: model || "gpt-realtime-2.1-mini",
-        audio: {
-          output: {
-            voice: "marin"
-          }
-        },
-        instructions: "You are JARVIS, a concise voice assistant for desktop control. Keep responses short and natural. Reply in the language the user speaks. Never claim an action succeeded unless the tool result confirms it. Use the ask_jarvis tool for any desktop actions like file operations, system control, web browsing, or memory management.",
-        tools: [
-          {
-            type: "function",
-            name: "ask_jarvis",
-            description: "Send a request to the JARVIS desktop assistant runtime for desktop actions like file operations, system control, web browsing, memory management, etc.",
-            parameters: {
-              type: "object",
-              properties: {
-                request: {
-                  type: "string",
-                  description: "The request to send to JARVIS"
-                }
-              },
-              required: ["request"]
-            }
-          }
-        ],
-        tool_choice: "auto",
-        turn_detection: {
-          type: "semantic_vad",
-          create_response: true,
-          interrupt_response: true
-        }
-      };
-
-      const formData = new FormData();
-      formData.append("sdp", sdp);
-      formData.append("session", JSON.stringify(sessionConfig));
-
       const response = await fetch("https://api.openai.com/v1/realtime/calls", {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${secretResult.clientSecret}`,
+          "Content-Type": "application/sdp",
         },
-        body: formData
+        body: sdp
       });
 
       if (!response.ok) {

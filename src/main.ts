@@ -762,7 +762,7 @@ await launchRuntime();
           "Authorization": `Bearer ${key}`,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({ model: modelName })
+        body: JSON.stringify({ session: { type: "realtime", model: modelName } })
       });
       if (!response.ok) {
         const errText = await response.text();
