@@ -135,13 +135,20 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
           break;
         }
           
-        case "response.done": {
-          const responseMsg = msg as ResponseEvent;
-          if (responseMsg.response?.status === "completed") {
-            setState("listening");
-          }
+        // Barge-in: the server stops the reply when you speak; these keep the screen in step.
+        case "input_audio_buffer.speech_started":
+        case "output_audio_buffer.stopped":
+        case "output_audio_buffer.cleared":
+          setState("listening");
           break;
-        }
+          
+        case "input_audio_buffer.speech_stopped":
+          setState("thinking");
+          break;
+          
+        case "output_audio_buffer.started":
+          setState("speaking");
+          break;
           
         case "error": {
           const errorMsg = msg as ErrorEvent;
@@ -281,13 +288,14 @@ export function VoiceMode({ isActive, onClose, onError, model }: VoiceModeProps)
         type: "realtime",
         audio: {
           input: {
+            noise_reduction: { type: "far_field" },
             turn_detection: { type: "semantic_vad", create_response: true, interrupt_response: true }
           },
           output: {
             voice: "marin"
           }
         },
-        instructions: "You are JARVIS, a concise voice assistant for desktop control. Keep responses short and natural. Reply in the language the user speaks. Never claim an action succeeded unless the tool result confirms it. Use the ask_jarvis tool for any desktop actions like file operations, system control, web browsing, or memory management.",
+        instructions: "You are JARVIS, a concise voice assistant for desktop control. Keep responses short and natural. If the user interrupts, answer what they just said and do not restart your earlier reply unless asked. Reply in the language the user speaks. Never claim an action succeeded unless the tool result confirms it. Use the ask_jarvis tool for any desktop actions like file operations, system control, web browsing, or memory management.",
         tools: [
           {
             type: "function",
